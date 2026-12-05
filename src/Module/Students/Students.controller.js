@@ -160,6 +160,17 @@ class StudentsController {
       next(error);
     }
   }
+
+  async getLeaderboard(req, res, next) {
+    try {
+      const currentStudentId = req.authUser._id;
+      const timeframe = req.query.timeframe === 'week' ? 'week' : 'all';
+      const result = await studentsService.getLeaderboard(currentStudentId, timeframe);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export default new StudentsController();

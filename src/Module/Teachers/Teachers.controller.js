@@ -27,6 +27,15 @@ class TeachersController {
     }
   }
 
+  async getDashboardSummary(req, res, next) {
+    try {
+      const data = await teachersService.getDashboardSummary(req.authUser);
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getAll(req, res, next) {
     try {
       const teachers = await teachersService.getAllTeachers(req.query);

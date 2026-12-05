@@ -121,10 +121,14 @@ export default function AssessmentsCatalogPage() {
 
               <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs">
                 <div className="text-3xl sm:text-4xl font-black text-[#ffa11f] mb-1">
-                  100%
+                  {assessments.length > 0
+                    ? `${Math.round((totalAvailable / assessments.length) * 100)}%`
+                    : "0%"}
                 </div>
-                <div className="font-bold text-sm text-[#10292e]">Coverage</div>
-                <div className="text-xs text-[#8a999b] mt-0.5">mapped to course curriculum</div>
+                <div className="font-bold text-sm text-[#10292e]">Published Rate</div>
+                <div className="text-xs text-[#8a999b] mt-0.5">
+                  {totalAvailable} of {assessments.length} published
+                </div>
               </div>
 
               <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs">

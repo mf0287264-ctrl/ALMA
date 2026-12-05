@@ -435,7 +435,8 @@ class StudentsService {
     const totalQuizAttempts = await db.collection('quiz_attempts').countDocuments({ student_id: sId });
     const totalAssessmentSubs = await db.collection('assessment_submissions').countDocuments({ student_id: sId });
     const lessonsCompletedCount = student.lessons_completed || 0;
-    const xp = (lessonsCompletedCount * 50) + (totalQuizAttempts * 25) + (totalAssessmentSubs * 50);
+    const computedXp = (lessonsCompletedCount * 50) + (totalQuizAttempts * 25) + (totalAssessmentSubs * 50);
+    const xp = Math.max(student.xp || 0, computedXp);
     const level = Math.max(1, Math.floor(xp / 100) + 1);
 
     // 4. Recent Achievements
@@ -488,12 +489,12 @@ class StudentsService {
       })),
       ...recentAssessments.map(a => ({
         id: a._id.toString(),
-        title: a.assessment_title || 'Course Assessment',
+        title: a.title || a.assessment_title || 'Course Assessment',
         course_name: 'Assessment',
         status: 'completed',
         type: 'assessment',
         date: a.submitted_at || new Date(),
-        detail: `Score: ${a.score}% (${a.passed ? 'Passed' : 'Needs Review'})`
+        detail: `Score: ${a.score_percent ?? a.score ?? 0}% (${a.passed ? 'Passed' : 'Needs Review'})`
       }))
     ]
       .sort((a, b) => new Date(b.date) - new Date(a.date))
@@ -528,6 +529,176 @@ class StudentsService {
       struggling_concepts: student.struggling_concepts || [],
       recent_achievements: recentAchievements,
       recent_sessions: unifiedSessions
+    };
+  }
+
+  async getLeaderboard(studentId, timeframe = 'all') {
+    const student = await studentsRepository.findById(studentId);
+    if (!student) {
+      const error = new Error('Student not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const sId = new ObjectId(student._id);
+    const sIdStr = String(student._id);
+
+    // Scope leaderboard to classmates in the same teacher groups + friends + same grade level
+    const groups = await db
+      .collection('teachergroups')
+      .find({ students: { $in: [sId, sIdStr] } }, { projection: { students: 1, name: 1 } })
+      .limit(50)
+      .toArray();
+
+    const cohortIdSet = new Set([sIdStr]);
+    for (const g of groups) {
+      for (const id of g.students || []) cohortIdSet.add(String(id));
+    }
+    for (const id of student.friends || []) cohortIdSet.add(String(id));
+
+    let cohortStudents = [];
+    if (cohortIdSet.size > 1) {
+      const objIds = [...cohortIdSet].filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+      cohortStudents = await db
+        .collection('students')
+        .find({ _id: { $in: objIds }, is_active: { $ne: false } })
+        .project({ first_name: 1, last_name: 1, grade_level: 1, xp: 1, lessons_completed: 1, current_streak: 1 })
+        .limit(100)
+        .toArray();
+    } else {
+      const filter = { is_active: { $ne: false } };
+      if (student.grade_level) filter.grade_level = student.grade_level;
+      cohortStudents = await db
+        .collection('students')
+        .find(filter)
+        .project({ first_name: 1, last_name: 1, grade_level: 1, xp: 1, lessons_completed: 1, current_streak: 1 })
+        .limit(100)
+        .toArray();
+    }
+
+    if (!cohortStudents.some((s) => String(s._id) === sIdStr)) {
+      cohortStudents.push(student);
+    }
+
+    const since = timeframe === 'week' ? new Date(Date.now() - 7 * 86400 * 1000) : null;
+    const cohortObjIds = cohortStudents.map((s) => new ObjectId(s._id));
+
+    const [quizAttempts, assessmentSubs, recentSessions] = await Promise.all([
+      db.collection('quiz_attempts').find({
+        student_id: { $in: cohortObjIds },
+        ...(since ? { completed_at: { $gte: since } } : {}),
+      }).toArray(),
+      db.collection('assessment_submissions').find({
+        student_id: { $in: cohortObjIds },
+        ...(since ? { submitted_at: { $gte: since } } : {}),
+      }).toArray(),
+      since
+        ? db.collection('student_lesson_sessions').find({
+            student_id: { $in: cohortObjIds },
+            status: 'completed',
+            completed_at: { $gte: since },
+          }).toArray()
+        : Promise.resolve([]),
+    ]);
+
+    const quizByStudent = new Map();
+    for (const qa of quizAttempts) {
+      const key = String(qa.student_id);
+      const list = quizByStudent.get(key) || [];
+      list.push(qa);
+      quizByStudent.set(key, list);
+    }
+    const assessByStudent = new Map();
+    for (const sub of assessmentSubs) {
+      const key = String(sub.student_id);
+      const list = assessByStudent.get(key) || [];
+      list.push(sub);
+      assessByStudent.set(key, list);
+    }
+    const sessionsByStudent = new Map();
+    for (const sess of recentSessions) {
+      const key = String(sess.student_id);
+      sessionsByStudent.set(key, (sessionsByStudent.get(key) || 0) + 1);
+    }
+
+    const ranked = cohortStudents
+      .map((s) => {
+        const key = String(s._id);
+        const qCount = (quizByStudent.get(key) || []).length;
+        const aCount = (assessByStudent.get(key) || []).length;
+        const totalXp = since
+          ? (sessionsByStudent.get(key) || 0) * 50 + qCount * 25 + aCount * 50
+          : Math.max(s.xp || 0, (s.lessons_completed || 0) * 50 + qCount * 25 + aCount * 50);
+        const fullName = `${s.first_name || ''} ${s.last_name || ''}`.trim() || 'Student';
+        return {
+          student_id: key,
+          display_name: fullName,
+          grade_level: s.grade_level || student.grade_level || '',
+          total_xp: totalXp,
+          lessons_completed: s.lessons_completed || 0,
+          current_streak: s.current_streak || 0,
+          is_me: key === sIdStr,
+        };
+      })
+      .sort((a, b) => b.total_xp - a.total_xp || b.lessons_completed - a.lessons_completed)
+      .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
+
+    const myEntry = ranked.find((e) => e.is_me) || {
+      rank: 1,
+      total_xp: student.xp || 0,
+      lessons_completed: student.lessons_completed || 0,
+      current_streak: student.current_streak || 0,
+      display_name: `${student.first_name || ''} ${student.last_name || ''}`.trim() || 'Student',
+    };
+
+    const myQuizzes = quizByStudent.get(sIdStr) || [];
+    const myQuizAccuracy = myQuizzes.length
+      ? Math.round(myQuizzes.reduce((acc, q) => acc + Number(q.score_percent ?? 0), 0) / myQuizzes.length)
+      : null;
+    const classAvgAccuracy = quizAttempts.length
+      ? Math.round(quizAttempts.reduce((acc, q) => acc + Number(q.score_percent ?? 0), 0) / quizAttempts.length)
+      : null;
+
+    // Derive real challenges from the student's enrolled published quizzes & available practice sets
+    const enrolledIds = (student.enrolled_courses || []).map((id) =>
+      typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id
+    );
+    const [availableQuizzes, availablePractice] = await Promise.all([
+      enrolledIds.length
+        ? db.collection('quizzes').find({ course_id: { $in: enrolledIds }, status: 'published' }).limit(3).toArray()
+        : Promise.resolve([]),
+      db.collection('practice_sets').find({}).sort({ created_at: -1 }).limit(3).toArray(),
+    ]);
+
+    const challenges = [
+      ...availableQuizzes.map((q) => ({
+        id: String(q._id),
+        type: 'quiz',
+        title: q.title,
+        subtitle: `${(q.questions || []).length} questions · 25 XP`,
+        href: `/quize?quizId=${q._id}`,
+      })),
+      ...availablePractice.map((p) => ({
+        id: String(p.practice_id || p._id),
+        type: 'practice',
+        title: p.topic,
+        subtitle: `${(p.exercises || []).length} coding exercises · ${(p.puzzles || []).length} puzzles`,
+        href: '/practice',
+      })),
+    ].slice(0, 4);
+
+    return {
+      timeframe,
+      scope_label: groups.length > 0 ? groups[0].name : student.grade_level || 'ALMA Cohort',
+      my_rank: myEntry.rank,
+      my_xp: myEntry.total_xp,
+      my_streak: myEntry.current_streak,
+      total_participants: ranked.length,
+      entries: ranked.slice(0, 20),
+      my_quiz_accuracy: myQuizAccuracy,
+      class_avg_accuracy: classAvgAccuracy,
+      my_quiz_attempts_count: myQuizzes.length,
+      challenges,
     };
   }
 }

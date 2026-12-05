@@ -13,6 +13,7 @@ import {
   BookMarked,
   FileCheck,
   CheckSquare,
+  Code2,
   Sparkles,
   Trophy,
   Award,
@@ -52,6 +53,7 @@ const STUDENT_SECTIONS: NavSection[] = [
       { label: "Home", href: "/home", icon: LayoutGrid },
       { label: "Courses", href: "/courses", icon: BookOpen },
       { label: "My lessons", href: "/my-lessons", icon: BookMarked },
+      { label: "Practice Arena", href: "/practice", icon: Code2 },
       { label: "Assessments", href: "/assessments", icon: FileCheck },
       { label: "Quizzes", href: "/quize", icon: CheckSquare },
     ],
@@ -69,7 +71,7 @@ const STUDENT_SECTIONS: NavSection[] = [
     title: "CONNECT",
     items: [
       { label: "Feeds", href: "/feeds", icon: Compass },
-      { label: "Teachers", href: "/teachers", icon: MessageSquare, badge: 0 },
+      { label: "Community", href: "/teachers", icon: MessageSquare, badge: 0 },
     ],
   },
 ];

@@ -3,8 +3,15 @@ import lessonGenerationsService from './LessonGenerations.service.js';
 class LessonGenerationsController {
   async create(req, res, next) {
     try {
-      const generation = await lessonGenerationsService.createGenerationRequest(req.body);
-      res.status(201).json({ success: true, data: generation });
+      const generation = await lessonGenerationsService.createGenerationRequest(req.body, {
+        authHeader: req.headers.authorization,
+      });
+      res.status(201).json({
+        success: true,
+        job_id: generation.job_id,
+        lesson_id: generation.lesson_id || null,
+        data: generation,
+      });
     } catch (error) {
       next(error);
     }
@@ -12,7 +19,9 @@ class LessonGenerationsController {
 
   async getAll(req, res, next) {
     try {
-      const generations = await lessonGenerationsService.getAllGenerations(req.query);
+      const generations = await lessonGenerationsService.getAllGenerations(req.query, {
+        authHeader: req.headers.authorization,
+      });
       res.status(200).json({ success: true, data: generations });
     } catch (error) {
       next(error);
@@ -21,7 +30,9 @@ class LessonGenerationsController {
 
   async getById(req, res, next) {
     try {
-      const generation = await lessonGenerationsService.getGenerationById(req.params.id);
+      const generation = await lessonGenerationsService.getGenerationById(req.params.id, {
+        authHeader: req.headers.authorization,
+      });
       res.status(200).json({ success: true, data: generation });
     } catch (error) {
       next(error);
@@ -30,7 +41,9 @@ class LessonGenerationsController {
 
   async getByJobId(req, res, next) {
     try {
-      const generation = await lessonGenerationsService.getGenerationByJobId(req.params.jobId);
+      const generation = await lessonGenerationsService.getGenerationByJobId(req.params.jobId, {
+        authHeader: req.headers.authorization,
+      });
       res.status(200).json({ success: true, data: generation });
     } catch (error) {
       next(error);

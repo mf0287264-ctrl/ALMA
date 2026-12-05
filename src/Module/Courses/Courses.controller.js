@@ -1,4 +1,4 @@
-import coursesService from './Courses.service.js';
+﻿import coursesService from './Courses.service.js';
 
 class CoursesController {
   async create(req, res, next) {
@@ -65,6 +65,15 @@ class CoursesController {
     }
   }
 
+  async reorderLessons(req, res, next) {
+    try {
+      const data = await coursesService.reorderLessons(req.params.id, req.body?.lesson_ids);
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async delete(req, res, next) {
     try {
       await coursesService.deleteCourse(req.params.id);
@@ -76,3 +85,4 @@ class CoursesController {
 }
 
 export default new CoursesController();
+

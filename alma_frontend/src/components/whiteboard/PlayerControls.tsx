@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, FileText, Grid2X2, Maximize, Minimize, Pause, Play, RotateCcw, SkipBack, SkipForward, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { AlertCircle, Check, FileText, Grid2X2, Loader2, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, SkipBack, SkipForward, Sparkles, Volume2, VolumeX } from "lucide-react";
 import type { Chapter } from "./playback";
+import type { AudioNarrationStatus } from "./useAudioNarration";
 import "./whiteboard.css";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -35,6 +36,11 @@ interface PlayerControlsProps {
   onMotion: () => void;
   onGrid: () => void;
   onTranscript: () => void;
+  volume?: number;
+  onVolume?: (value: number) => void;
+  audioStatus?: AudioNarrationStatus;
+  audioError?: string | null;
+  onRetryAudio?: () => void;
 }
 
 const roundButton =
@@ -60,6 +66,11 @@ export default function PlayerControls({
   onFullscreen,
   onChapter,
   motion, grid, transcript, onMotion, onGrid, onTranscript,
+  volume = 1,
+  onVolume,
+  audioStatus = "unavailable",
+  audioError = null,
+  onRetryAudio,
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0;
 
@@ -140,12 +151,26 @@ export default function PlayerControls({
             className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
               voiceOn ? "border-[#d2ede7] bg-[#e6f5f2] text-[#118a80]" : "border-[#e8eeea] bg-white text-[#8a999b]"
             }`}
-            aria-label={voiceOn ? "Turn ALMA's voice off" : "Turn ALMA's voice on"}
+            aria-label={voiceOn ? "Mute AI voice" : "Unmute AI voice"}
             aria-pressed={voiceOn}
-            title={voiceOn ? "Voice on (m)" : "Voice off (m)"}
+            title={voiceOn ? "AI voice on (m)" : "AI voice muted (m)"}
           >
             {voiceOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
+
+          {onVolume && (
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={voiceOn ? volume : 0}
+              onChange={(event) => onVolume(Number(event.target.value))}
+              className="hidden h-1.5 w-16 cursor-pointer accent-[#118a80] sm:block"
+              aria-label="AI voice volume"
+              title={`Volume: ${Math.round((voiceOn ? volume : 0) * 100)}%`}
+            />
+          )}
 
           <button
             type="button"
@@ -172,6 +197,47 @@ export default function PlayerControls({
         ))}
         <span className="ml-auto hidden text-[10px] text-[#8a999b] sm:block">Space play/pause · ← → step · M voice · F fullscreen</span>
       </div>
+
+      {/* AI Voice status bar */}
+      {audioStatus === "loading" && (
+        <div role="status" className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#d2ede7] bg-[#e6f5f2]/60 px-3 py-1.5 text-[11px] font-semibold text-[#118a80]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+          <span>Loading ALMA AI voice narration…</span>
+        </div>
+      )}
+      {audioStatus === "error" && (
+        <div role="alert" className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f5c6cb] bg-[#fff5f6] px-3 py-1.5 text-[11px] font-semibold text-[#b4233c]">
+          <span className="flex items-center gap-1.5">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            {audioError || "AI voice narration could not be loaded."}
+          </span>
+          {onRetryAudio && (
+            <button
+              type="button"
+              onClick={onRetryAudio}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#b4233c] border border-[#f5c6cb] hover:bg-[#ffe8eb]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry audio
+            </button>
+          )}
+        </div>
+      )}
+      {audioStatus === "unavailable" && (
+        <div role="status" className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#fae2b8] bg-[#fff8ec] px-3 py-1.5 text-[11px] font-medium text-[#8a5a10]">
+          <span>AI voice narration is not yet generated for this section. Captions and whiteboard remain available.</span>
+          {onRetryAudio && (
+            <button
+              type="button"
+              onClick={onRetryAudio}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#a96310] border border-[#fae2b8] hover:bg-[#fff3db]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Load AI voice
+            </button>
+          )}
+        </div>
+      )}
 
       {chapters.length > 1 && (
         <nav className="mt-3 flex flex-wrap gap-2" aria-label="Parts of this section">

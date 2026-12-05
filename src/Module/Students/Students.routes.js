@@ -33,8 +33,9 @@ router.put('/', authenticate, requireRole('student', 'admin'), validate(updateSt
 // Authenticated: delete own account
 router.delete('/', authenticate, requireRole('student', 'admin'), studentsController.delete);
 
-// Authenticated: Dashboard Summary
+// Authenticated: Dashboard Summary & Leaderboard
 router.get('/dashboard-summary', authenticate, requireRole('student', 'admin'), studentsController.getDashboardSummary);
+router.get('/leaderboard', authenticate, requireRole('student', 'admin'), studentsController.getLeaderboard);
 
 // Authenticated: Social & Friends
 router.get('/friends/me', authenticate, studentsController.getMyFriends);

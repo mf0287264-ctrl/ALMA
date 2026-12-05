@@ -5,6 +5,7 @@ import { isPublishedLesson } from "../Whiteboard/lessonSummary.js";
 import coursesRepository from "../Module/Courses/Courses.repository.js";
 import { httpError, protectAccountInput } from "./input.js";
 import { canReadPost } from "./postPrivacy.js";
+import { isAiBackendConfigured } from "../Utils/aiClient.js";
 
 const write = (method) => !["GET", "HEAD", "OPTIONS"].includes(method);
 const sameId = (a, b) =>
@@ -18,6 +19,8 @@ const collectionNames = {
   modules: "modules",
   lessons: "lessons",
   "lesson-generations": "lesson_generations",
+  jobs: "lesson_generations",
+  practice: "practice_sets",
   assessments: "assessments",
   quizzes: "quizzes",
   achievements: "achievements",
@@ -42,8 +45,21 @@ const published = (document) =>
 
 async function loadResource(kind, id) {
   if (kind === "courses") return await coursesRepository.findById(id);
-  if (kind === "lesson-generations" && !ObjectId.isValid(id))
-    return await db.collection("lesson_generations").findOne({ job_id: id });
+  if (kind === "lesson-generations" || kind === "jobs") {
+    const clauses = [{ job_id: id }, { _id: id }];
+    if (ObjectId.isValid(id)) clauses.unshift({ _id: new ObjectId(id) });
+    return await db.collection("lesson_generations").findOne({ $or: clauses });
+  }
+  if (kind === "lessons") {
+    const clauses = [{ _id: id }, { lesson_id: id }];
+    if (ObjectId.isValid(id)) clauses.unshift({ _id: new ObjectId(id) });
+    return await db.collection("lessons").findOne({ $or: clauses });
+  }
+  if (kind === "practice") {
+    const clauses = [{ _id: id }, { practice_id: id }];
+    if (ObjectId.isValid(id)) clauses.unshift({ _id: new ObjectId(id) });
+    return await db.collection("practice_sets").findOne({ $or: clauses });
+  }
   if (!ObjectId.isValid(id))
     throw httpError(400, "Invalid resource identifier.");
   return await db
@@ -75,6 +91,10 @@ export async function canStudyLesson(user, lesson) {
       (!lesson.created_by && published(lesson))
     );
   if (user.role !== "student" || !published(lesson)) return false;
+  if (lesson.course_id) {
+    const course = await coursesRepository.findById(String(lesson.course_id));
+    if (course && !published(course)) return false;
+  }
   if (
     lesson.course_id &&
     (user.enrolled_courses || []).some((id) => sameId(id, lesson.course_id))
@@ -111,7 +131,7 @@ async function scopeCollection(req, kind) {
         ],
       });
     else req.query.status = "published";
-  } else if (kind === "lesson-generations")
+  } else if (kind === "lesson-generations" || kind === "jobs")
     req.query.requested_by = String(user._id);
   else if (["modules", "lessons", "assessments", "quizzes"].includes(kind)) {
     if (user.role === "student") {
@@ -197,7 +217,7 @@ export function createApiAccessGuard({
           user = req.authUser;
         if (
           !collectionNames[kind] &&
-          !["auth", "users", "messages", "health"].includes(kind)
+          !["auth", "users", "messages", "health", "curriculum", "runtime", "audio"].includes(kind)
         )
           throw httpError(404, "Resource not found.");
         if (publicCredential(req)) {
@@ -205,6 +225,7 @@ export function createApiAccessGuard({
           return next();
         }
         if (req.path === "/health") return next();
+        if (kind === "audio" && !methodWrite) return next();
         if (!user) {
           if (kind !== "courses" || methodWrite)
             throw httpError(401, "Authentication required.");
@@ -221,30 +242,14 @@ export function createApiAccessGuard({
         if (kind === "parents" && !["parent", "admin"].includes(user.role))
           throw httpError(403, "Parent access is required.");
         if (
-          kind === "lesson-generations" &&
+          (kind === "lesson-generations" || kind === "jobs" || kind === "curriculum") &&
           !["teacher", "admin"].includes(user.role)
         )
           throw httpError(403, "Only teachers can generate lessons.");
-        if (
-          user.role === "teacher" &&
-          !user.is_verified &&
-          ((methodWrite &&
-            [
-              "courses",
-              "modules",
-              "lessons",
-              "assessments",
-              "quizzes",
-              "teacher-groups",
-              "lesson-generations",
-            ].includes(kind)) ||
-            kind === "teacher-groups" ||
-            (kind === "students" && segments[1] !== "search"))
-        )
-          throw httpError(
-            403,
-            "Your teacher account needs administrator verification before accessing students or authoring lessons.",
-          );
+        if (kind === "runtime" && !["student", "teacher", "admin"].includes(user.role))
+          throw httpError(403, "Student or teacher access is required.");
+        if (kind === "practice" && !["student", "teacher", "admin"].includes(user.role))
+          throw httpError(403, "Access denied.");
         if (kind === "messages" && user.role !== "student")
           throw httpError(403, "Student access is required.");
         if (user.role === "student" && ["teacher-groups", "messages"].includes(kind)) req.publicProfiles = true;
@@ -267,7 +272,7 @@ export function createApiAccessGuard({
             throw httpError(403, "Teacher access is required.");
         }
         const completion =
-          /\/(enroll|complete|submit|attempt)$/.test(req.path) ||
+          (kind !== "practice" && /\/(enroll|complete|submit|attempt)$/.test(req.path)) ||
           /^\/achievements\/(courses|lessons)\//.test(req.path);
         if (completion && user.role !== "student")
           throw httpError(403, "Student access is required.");
@@ -290,7 +295,7 @@ export function createApiAccessGuard({
         )
           throw httpError(403, "Administrator access is required.");
         if (
-          kind === "lesson-generations" &&
+          (kind === "lesson-generations" || kind === "jobs") &&
           ["PUT", "PATCH"].includes(req.method) &&
           user.role !== "admin"
         )
@@ -339,7 +344,10 @@ export function createApiAccessGuard({
             segments.length === 1
           ) {
             req.body.requested_by = String(user._id);
-            req.body.model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+            req.body.model =
+              typeof req.body.model === "string" && req.body.model.trim()
+                ? req.body.model.trim().slice(0, 80)
+                : process.env.GEMINI_MODEL || "gemini-2.5-flash";
             for (const key of [
               "_id",
               "job_id",
@@ -376,6 +384,7 @@ export function createApiAccessGuard({
           "profile-picture",
           "my-lessons",
           "dashboard-summary",
+          "leaderboard",
           "search",
           "friends",
           "my-groups",
@@ -398,88 +407,96 @@ export function createApiAccessGuard({
           "friend-request",
           "accept-friend-request",
           "reject-friend-request",
+          "generate",
+          "sync",
         ]);
         if (detailId && collectionNames[kind] && !specials.has(detailId)) {
           const resource = await load(kind, detailId);
-          if (!resource) throw httpError(404, "Resource not found.");
-          req.securityResource = resource;
-          if (kind === "posts" && !canReadPost(user, resource))
-            throw httpError(404, "Post not found.");
-          if (["students", "teachers", "parents", "admins"].includes(kind)) {
-            if (
-              methodWrite &&
-              !/friend|follow/.test(req.path) &&
+          if (!resource) {
+            const allowRemoteAiLookup =
+              isAiBackendConfigured() &&
+              ["lessons", "lesson-generations", "jobs", "practice"].includes(kind);
+            if (!allowRemoteAiLookup) throw httpError(404, "Resource not found.");
+          } else {
+            req.securityResource = resource;
+            if (kind === "posts" && !canReadPost(user, resource))
+              throw httpError(404, "Post not found.");
+            if (["students", "teachers", "parents", "admins"].includes(kind)) {
+              if (
+                methodWrite &&
+                !/friend|follow/.test(req.path) &&
+                user.role !== "admin" &&
+                (!sameId(resource._id, user._id) || kind !== user.role + "s")
+              )
+                throw httpError(403, "You can only change your own account.");
+              if (!methodWrite) {
+                if (
+                  kind === "parents" &&
+                  !sameId(resource._id, user._id) &&
+                  user.role !== "admin"
+                )
+                  throw httpError(
+                    403,
+                    "You can only view your own parent account.",
+                  );
+                req.publicProfiles =
+                  user.role !== "admin" && !sameId(resource._id, user._id);
+                if (
+                  kind === "students" &&
+                  user.role === "parent" &&
+                  (!sameId(resource.parent_id, user._id) ||
+                    !resource.guardian_verified_at)
+                )
+                  throw httpError(
+                    403,
+                    "This student is not linked to your parent account.",
+                  );
+              }
+            } else if (kind === "lessons") {
+              if (
+                methodWrite && !completion
+                  ? !(await ownsResource(user, resource))
+                  : !(await canStudyLesson(user, resource))
+              )
+                throw httpError(403, "You do not have access to this lesson.");
+            } else if (["modules", "assessments", "quizzes"].includes(kind)) {
+              const enrolled = (user.enrolled_courses || []).some((id) =>
+                sameId(id, resource.course_id),
+              );
+              if (user.role === "student" && (!published(resource) || !enrolled))
+                throw httpError(
+                  403,
+                  "Enroll in the course to access this content.",
+                );
+              if (
+                user.role === "teacher" &&
+                !(await ownsResource(user, resource))
+              )
+                throw httpError(403, "You do not own this content.");
+            } else if (kind === "courses") {
+              if (
+                methodWrite &&
+                !completion &&
+                !(await ownsResource(user, resource))
+              )
+                throw httpError(403, "You do not own this course.");
+              if (user.role === "student" && !published(resource))
+                throw httpError(404, "Course not found.");
+            } else if (
+              (kind === "lesson-generations" || kind === "jobs") &&
+              !(await ownsResource(user, resource))
+            )
+              throw httpError(403, "You do not own this generation job.");
+            else if (
+              kind === "achievements" &&
               user.role !== "admin" &&
-              (!sameId(resource._id, user._id) || kind !== user.role + "s")
+              !sameId(resource.student_id, user._id)
             )
-              throw httpError(403, "You can only change your own account.");
-            if (!methodWrite) {
-              if (
-                kind === "parents" &&
-                !sameId(resource._id, user._id) &&
-                user.role !== "admin"
-              )
-                throw httpError(
-                  403,
-                  "You can only view your own parent account.",
-                );
-              req.publicProfiles =
-                user.role !== "admin" && !sameId(resource._id, user._id);
-              if (
-                kind === "students" &&
-                user.role === "parent" &&
-                (!sameId(resource.parent_id, user._id) ||
-                  !resource.guardian_verified_at)
-              )
-                throw httpError(
-                  403,
-                  "This student is not linked to your parent account.",
-                );
-            }
-          } else if (kind === "lessons") {
-            if (
-              methodWrite && !completion
-                ? !(await ownsResource(user, resource))
-                : !(await canStudyLesson(user, resource))
-            )
-              throw httpError(403, "You do not have access to this lesson.");
-          } else if (["modules", "assessments", "quizzes"].includes(kind)) {
-            const enrolled = (user.enrolled_courses || []).some((id) =>
-              sameId(id, resource.course_id),
-            );
-            if (user.role === "student" && (!published(resource) || !enrolled))
               throw httpError(
                 403,
-                "Enroll in the course to access this content.",
+                "This achievement belongs to another account.",
               );
-            if (
-              user.role === "teacher" &&
-              !(await ownsResource(user, resource))
-            )
-              throw httpError(403, "You do not own this content.");
-          } else if (kind === "courses") {
-            if (
-              methodWrite &&
-              !completion &&
-              !(await ownsResource(user, resource))
-            )
-              throw httpError(403, "You do not own this course.");
-            if (user.role === "student" && !published(resource))
-              throw httpError(404, "Course not found.");
-          } else if (
-            kind === "lesson-generations" &&
-            !(await ownsResource(user, resource))
-          )
-            throw httpError(403, "You do not own this generation job.");
-          else if (
-            kind === "achievements" &&
-            user.role !== "admin" &&
-            !sameId(resource.student_id, user._id)
-          )
-            throw httpError(
-              403,
-              "This achievement belongs to another account.",
-            );
+          }
         }
         if (segments.length === 1 && req.method === "GET")
           await scopeCollection(req, kind);
@@ -495,7 +512,7 @@ export function createApiAccessGuard({
           kind === "teachers" &&
           !methodWrite &&
           (segments.length === 1 ||
-            (detailId !== "profile" && !sameId(detailId, user._id)))
+            (detailId !== "profile" && detailId !== "dashboard-summary" && !sameId(detailId, user._id)))
         )
           req.publicProfiles = user.role !== "admin";
         next();
@@ -506,6 +523,7 @@ export function createApiAccessGuard({
     const publicRequest =
       publicCredential(req) ||
       req.path === "/health" ||
+      (req.path.startsWith("/audio/") && !write(req.method)) ||
       (req.path.startsWith("/courses") && !write(req.method));
     if (publicRequest && !req.headers.authorization) return proceed();
     return authenticateRequest(req, res, (error) =>

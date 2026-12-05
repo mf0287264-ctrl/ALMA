@@ -8,8 +8,22 @@ const serverBase =
   "http://127.0.0.1:5000/api/v1";
 export const api = axios.create({
   baseURL: typeof window === "undefined" ? serverBase : "/api/proxy",
-  timeout: 25000,
+  timeout: 120000,
 });
+
+/** Map backend / FastAPI audio URLs or filenames to the same-origin Next.js audio proxy. */
+export function toProxyAudioUrl(audioUrl?: string | null): string | null {
+  if (!audioUrl || typeof audioUrl !== "string") return null;
+  const trimmed = audioUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/api/proxy/audio/")) return trimmed;
+  const match = trimmed.match(/\/api\/v1\/audio\/([^/?#]+)(?:[?#].*)?$/i);
+  if (match) return `/api/proxy/audio/${encodeURIComponent(match[1])}`;
+  if (!trimmed.includes("/") && /\.(mp3|wav|ogg|m4a)$/i.test(trimmed)) {
+    return `/api/proxy/audio/${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
+}
 
 api.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {

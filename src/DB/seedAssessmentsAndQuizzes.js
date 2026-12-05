@@ -1,10 +1,9 @@
 import { MongoClient, ObjectId } from 'mongodb';
-
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/ALMA';
+import { mongoConfig } from '../Config/mongodb.config.js';
 
 async function seedAssessmentsAndQuizzes() {
-  const client = await MongoClient.connect(MONGO_URI);
-  const db = client.db();
+  const client = await MongoClient.connect(mongoConfig.uri);
+  const db = client.db(mongoConfig.dbName);
 
   console.log('Connecting to database...');
 

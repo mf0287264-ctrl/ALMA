@@ -59,7 +59,7 @@ export default function ParentActivityPage() {
           return {
             session_id: s.session_id,
             lesson_title: s.lesson_title || "Lesson Session",
-            course_name: s.course_name || "Python Basics",
+            course_name: s.course_name || "Course",
             status: s.status,
             current_section_order: s.current_section_order || 1,
             total_sections: s.total_sections || 4,
@@ -122,16 +122,6 @@ export default function ParentActivityPage() {
           <p className="text-sm md:text-base text-[#607274] mt-1 font-medium">
             Lesson sessions for {childName}.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start md:self-auto text-xs font-semibold">
-          <span className="text-[#8a999b]">Sample data</span>
-          <span className="bg-[#e6f5f2] text-[#118a80] px-2.5 py-0.5 rounded-full">
-            Existing
-          </span>
-          <span className="border border-dashed border-[#f25c78] text-[#f25c78] bg-[#fff0f3] px-2.5 py-0.5 rounded-full">
-            Proposed
-          </span>
         </div>
       </div>
 

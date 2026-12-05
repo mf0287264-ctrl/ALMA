@@ -4,6 +4,21 @@ import type {
   PlayerLesson,
 } from "@/types/Lesson.type";
 
+function normalizeBoardAudio(whiteboard: unknown): unknown {
+  if (!whiteboard || typeof whiteboard !== "object" || Array.isArray(whiteboard)) {
+    return whiteboard;
+  }
+  const record = whiteboard as Record<string, unknown>;
+  const audioUrl = record.audio_url;
+  if (typeof audioUrl !== "string" || !audioUrl) return whiteboard;
+  const match = audioUrl.match(/\/api\/v1\/audio\/([^/?#]+)(?:[?#].*)?$/i);
+  if (!match) return whiteboard;
+  return {
+    ...record,
+    audio_url: `/api/proxy/audio/${encodeURIComponent(match[1])}`,
+  };
+}
+
 /** Match the published version first, then the current version or latest available one. */
 export function activeLessonVersion(
   lesson: LessonDocument,
@@ -43,12 +58,16 @@ export function hasWhiteboard(input: unknown): boolean {
 /** Keep authored sections, whiteboards, checks and remediation together, including one-section lessons. */
 export function toPlayerLesson(data: LessonDocument): PlayerLesson {
   const version = activeLessonVersion(data);
-  const rawSections = version?.sections ?? data.sections ?? [];
+  const rawSections =
+    version?.sections ?? data.sections ?? data.content?.sections ?? [];
   const sections = rawSections.length
     ? rawSections.map((section, index) => ({
         ...section,
         order: section.order ?? index + 1,
         title: section.title || `Section ${index + 1}`,
+        ...(section.whiteboard
+          ? { whiteboard: normalizeBoardAudio(section.whiteboard) }
+          : {}),
       }))
     : data.blocks?.length || hasWhiteboard(data.whiteboard)
       ? [
@@ -56,20 +75,37 @@ export function toPlayerLesson(data: LessonDocument): PlayerLesson {
             order: 1,
             title: data.title || data.topic || "Lesson",
             blocks: data.blocks ?? [],
-            whiteboard: data.whiteboard,
+            whiteboard: normalizeBoardAudio(data.whiteboard),
             diagnostic_check: data.diagnostic_check,
           },
         ]
       : [];
 
+  const flattenedSegmentation = Array.isArray(data.segmentation?.topics)
+    ? data.segmentation.topics
+        .flatMap((topic) =>
+          (Array.isArray(topic?.segments) ? topic.segments : []).map((seg) => ({
+            ...seg,
+            topic_title: seg.topic_title || topic.topic_title || "",
+          })),
+        )
+        .sort((a, b) => (a.order_in_lesson || 0) - (b.order_in_lesson || 0))
+    : [];
+  const resolvedSegments =
+    Array.isArray(version?.segments) && version.segments.length
+      ? version.segments
+      : flattenedSegmentation;
+
   return {
     ...data,
+    _id: data._id || data.lesson_id || "",
     topic: data.topic || data.title || version?.title || "Lesson",
     title: version?.title || data.title || data.topic || "Lesson",
     version_no: version?.version_no ?? 1,
     sections,
-    introduction: version?.introduction ?? [],
-    conclusion: version?.conclusion ?? [],
+    introduction: version?.introduction ?? data.content?.introduction ?? [],
+    conclusion: version?.conclusion ?? data.content?.conclusion ?? [],
+    ...(resolvedSegments.length ? { segments: resolvedSegments } : {}),
     has_whiteboard: sections.some((section) =>
       hasWhiteboard(section.whiteboard),
     ),

@@ -1,6 +1,6 @@
 export const protectedPages = [
   "/home", "/profile", "/learn", "/lesson", "/my-lessons", "/courses",
-  "/assessments", "/compete", "/quize", "/ai-lesson", "/achievements",
+  "/assessments", "/compete", "/quize", "/practice", "/ai-lesson", "/achievements",
   "/teachers", "/teacher", "/parent", "/feeds", "/feed", "/friends",
   "/messages", "/admin", "/register/step-2", "/register/step-3",
 ];

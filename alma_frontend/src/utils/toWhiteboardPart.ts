@@ -8,6 +8,31 @@ const toNumber = (value: unknown, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+/** Strip raw markdown markers (**bold**, *italic*, `code`, # headings) from whiteboard & caption text. */
+export function stripWhiteboardMarkdown(value: string): string {
+  return value
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/(^|[^\w*])\*([^*]+)\*(?!\w)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const TEXT_PAYLOAD_KEYS = ["content", "label", "title", "text", "sub", "detail", "note"] as const;
+
+function cleanScenePayload(action: string, payload: Json): Json {
+  if (action === "draw_code_block" || action === "draw_output") return payload;
+  const next: Json = { ...payload };
+  for (const key of TEXT_PAYLOAD_KEYS) {
+    if (typeof next[key] === "string") {
+      next[key] = stripWhiteboardMarkdown(next[key] as string);
+    }
+  }
+  return next;
+}
+
 /**
  * Accepts both scene shapes:
  *  - stored scenes:   { id, time_offset, action_type, payload }
@@ -27,7 +52,7 @@ function toScene(raw: Json, index: number): WhiteboardScene {
     id: String(raw.id ?? `${action}-${index}`),
     time_offset: Math.max(0, toNumber(raw.time_offset ?? raw.time)),
     action_type: action,
-    payload,
+    payload: cleanScenePayload(action, payload),
   };
 }
 
@@ -59,8 +84,8 @@ export function toWhiteboardPart(input: unknown): WhiteboardPart {
 
   return {
     id: String(source.id ?? "part"),
-    title: String(source.title ?? "Lesson"),
-    narration: typeof source.narration === "string" ? source.narration : null,
+    title: stripWhiteboardMarkdown(String(source.title ?? "Lesson")),
+    narration: typeof source.narration === "string" ? stripWhiteboardMarkdown(source.narration) : null,
     duration_seconds: Math.max(toNumber(source.duration_seconds), lastScene + 1.5),
     audio_url: typeof source.audio_url === "string" ? source.audio_url : null,
     scenes,

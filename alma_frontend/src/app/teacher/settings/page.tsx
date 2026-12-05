@@ -183,17 +183,6 @@ function TeacherSettingsForm({ user }: { user: User }) {
               Profile and settings
             </h1>
           </div>
-
-          {/* Legend */}
-          <div className="flex items-center gap-2 self-start sm:self-auto text-xs font-bold text-[#5a6e70]">
-            <span>Sample data</span>
-            <span className="bg-[#e6f5f2] text-[#118a80] px-2.5 py-0.5 rounded-md font-bold text-[10px] uppercase">
-              Existing
-            </span>
-            <span className="border border-dashed border-[#ef4444] text-[#ef4444] bg-white px-2.5 py-0.5 rounded-md font-bold text-[10px] uppercase">
-              Proposed
-            </span>
-          </div>
         </div>
 
         {/* Main Grid: 2 Columns */}

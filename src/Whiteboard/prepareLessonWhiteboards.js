@@ -1,7 +1,40 @@
 import { buildWhiteboard, WHITEBOARD_COMPILER_VERSION } from './buildWhiteboard.js';
 
-const clip = (text, max = 90) => text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
-const sentences = (text) => String(text ?? '').split(/(?<=[.!?])\s+/).map(value => value.trim()).filter(Boolean);
+const cleanMarkdown = (text) =>
+  String(text ?? '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|[^\w*])\*([^*]+)\*(?!\w)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const clip = (text, max = 90) => {
+  const clean = cleanMarkdown(text);
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  const safe = lastSpace > Math.floor(max * 0.55) ? cut.slice(0, lastSpace) : cut;
+  return `${safe.replace(/[,;:\-—]+$/, '').trimEnd()}…`;
+};
+
+const sentences = (text) =>
+  cleanMarkdown(text)
+    .split(/(?<=[.!?])\s+/)
+    .map(value => value.trim())
+    .filter(Boolean);
+
+function pickTopicIcon(text) {
+  const s = String(text ?? '').toLowerCase();
+  if (/\b(loop|for\b|while\b|iterat|repeat|range)\b/.test(s)) return 'cycle';
+  if (/\b(search|find|binary|linear)\b/.test(s)) return 'search';
+  if (/\b(sort|order|list|array|stack|queue|data)\b/.test(s)) return 'database';
+  if (/\b(function|def\b|variable|code|syntax|python|program|algorithm)\b/.test(s)) return 'chip';
+  if (/\b(ai|machine|learn|model|neural|brain)\b/.test(s)) return 'brain';
+  if (/\b(condition|if\b|boolean|logic|branch)\b/.test(s)) return 'target';
+  return 'lightbulb';
+}
 
 /** Recognize only the exact two-line loop this renderer explains; never execute source. */
 export function simpleLoop(source) {
@@ -56,9 +89,17 @@ export function planFromSection(section) {
       }
     } else {
       const text = block.type === 'list' ? (Array.isArray(block.items) ? block.items : []).flatMap(sentences) : sentences(block.text);
+      const topicIcon = pickTopicIcon(`${section.title ?? ''} ${section.purpose ?? ''}`);
       for (let index = 0; index < text.length; index += 3) {
         const group = text.slice(index, index + 3);
-        beats.push({ layout: 'statement', title: section.title ?? 'Key idea', say: index === 0 ? 'Let us build the idea one step at a time.' : 'Now connect this idea with the next details.', steps: group.map(say => ({ say, text: clip(say, 60) })) });
+        beats.push({
+          layout: 'statement',
+          title: cleanMarkdown(section.title ?? 'Key idea'),
+          ...(index === 0 && section.purpose ? { sub: clip(section.purpose, 110) } : {}),
+          icon: topicIcon,
+          say: index === 0 ? 'Let us build the idea one step at a time.' : 'Now connect this idea with the next details.',
+          steps: group.map(say => ({ say, text: clip(say, 52) })),
+        });
       }
     }
   }

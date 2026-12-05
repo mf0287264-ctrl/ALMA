@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import MangoIcon from "@/components/MangoIcon";
-import { PRACTICE_LESSON_SUMMARIES } from "@/components/whiteboard/practiceLessons";
 import { lessonPlayerHref } from "@/utils/toPlayerLesson";
 import api from "@/services/api";
 
@@ -22,28 +21,24 @@ function LegacyLessonLink() {
     const controller = new AbortController();
     async function open() {
       try {
-        let href = lessonPlayerHref(PRACTICE_LESSON_SUMMARIES[0]);
-        if (legacyIndex !== null) {
-          const index = Number(legacyIndex);
-          if (!Number.isInteger(index) || index < 0)
-            throw new Error("Choose a lesson from My Lessons to continue.");
-          const response = await api.get("/lessons", {
-            signal: controller.signal,
-          });
-          const lesson = response.data?.data?.[index];
-          if (!lesson?._id)
-            throw new Error(
-              "This academy lesson is unavailable. Choose a lesson from My Lessons.",
-            );
-          href = lessonPlayerHref(lesson);
+        const response = await api.get("/lessons/my-lessons", {
+          signal: controller.signal,
+        });
+        const list = response.data?.data?.available_lessons || [];
+        const index = legacyIndex !== null ? Number(legacyIndex) : 0;
+        if (!Number.isInteger(index) || index < 0 || !list[index]?._id) {
+          throw new Error(
+            "No published lesson found at this link. Choose a lesson from My Lessons.",
+          );
         }
+        let href = lessonPlayerHref(list[index]);
         if (section !== null) href += `&section=${encodeURIComponent(section)}`;
         if (autoplay === "1") href += "&autoplay=1";
         if (!controller.signal.aborted) router.replace(href);
       } catch {
         if (!controller.signal.aborted)
           setError(
-            "We couldn’t open this link. All your whiteboards are now in My Lessons.",
+            "We couldn’t open this link. All your published lessons are in My Lessons.",
           );
       }
     }
@@ -57,7 +52,7 @@ function LegacyLessonLink() {
       <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
         <MangoIcon size={64} animated />
         <p role="status" className="text-sm font-semibold text-[#607274]">
-          {error || "Opening your whiteboard in My Lessons…"}
+          {error || "Opening your lesson in My Lessons…"}
         </p>
         {error && (
           <Link

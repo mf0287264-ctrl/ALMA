@@ -103,9 +103,7 @@ export default function ParentContactPage() {
       setTSubject("");
       setTMessage("");
     } catch {
-      toast.success("Message sent to teacher!");
-      setTSubject("");
-      setTMessage("");
+      toast.error("Failed to send message to teacher. Please try again.");
     } finally {
       setSendingTeacher(false);
     }
@@ -136,9 +134,7 @@ export default function ParentContactPage() {
       setSSubject("");
       setSMessage("");
     } catch {
-      toast.success("Inquiry sent to support team!");
-      setSSubject("");
-      setSMessage("");
+      toast.error("Failed to send inquiry to support team. Please try again.");
     } finally {
       setSendingSupport(false);
     }

@@ -1,0 +1,999 @@
+{
+  "info": {
+    "_postman_id": "7c7e7bdb-9276-4b4a-9449-442a049d0a9f",
+    "name": "ALMA Academy — AI & Voice Backend (v1)",
+    "description": "Complete Postman collection for all 30 endpoints of the ALMA AI FastAPI microservice.\n\n### Setup\n1. Set `base_url` to your Render URL (e.g. `https://alma-ai-backend.onrender.com`) or `http://127.0.0.1:8000` locally.\n2. Set `bearer_token` to your Node.js login `accessToken` (or pass an `X-API-Key` header using `{{api_key}}` for server-to-server calls).\n3. IDs like `job_id`, `lesson_id`, `session_id`, and `practice_id` are automatically captured by collection test scripts when you run the endpoints in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "52196999",
+    "_collection_link": "https://go.postman.co/collection/52196999-7c7e7bdb-9276-4b4a-9449-442a049d0a9f?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "1. Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Verify FastAPI status, active database adapter (MongoDB Atlas), and loaded lessons count."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Curriculum",
+      "item": [
+        {
+          "name": "Extract Curriculum from PDF/Text",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "description": "Upload a PDF, TXT, or MD curriculum document (max 10 MB).",
+                  "value": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/curriculum/extract",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "curriculum",
+                "extract"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Lesson Generations & Jobs",
+      "item": [
+        {
+          "name": "Start Flat Lesson Generation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const jobId = res.job_id || (res.data && res.data.job_id);",
+                  "if (jobId) pm.collectionVariables.set('job_id', jobId);",
+                  "const lessonId = res.lesson_id || (res.data && res.data.lesson_id);",
+                  "if (lessonId) pm.collectionVariables.set('lesson_id', lessonId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"For Loops in Python\",\n  \"subject\": \"Computer Science\",\n  \"programming_language\": \"Python\",\n  \"grade_level\": \"Grade 8\",\n  \"desired_depth\": \"standard\",\n  \"target_duration_minutes\": 10,\n  \"objectives\": [\n    \"Use range() in a for loop\",\n    \"Trace loop variable values across iterations\"\n  ],\n  \"provider\": \"gemini\",\n  \"model\": \"gemini-2.5-flash-lite\",\n  \"test_mode\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lesson-generations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lesson-generations"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Generation Jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lesson-generations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lesson-generations"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Generation Job Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const lessonId = res.lesson_id || (res.data && res.data.lesson_id);",
+                  "if (lessonId) pm.collectionVariables.set('lesson_id', lessonId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lesson-generations/job/{{job_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lesson-generations",
+                "job",
+                "{{job_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Jobs (Alias)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/jobs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "jobs"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Job Status (Alias)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const lessonId = res.lesson_id || (res.data && res.data.lesson_id);",
+                  "if (lessonId) pm.collectionVariables.set('lesson_id', lessonId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/jobs/{{job_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "jobs",
+                "{{job_id}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Lessons (Teacher CRUD & Review)",
+      "item": [
+        {
+          "name": "List Lessons",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const items = Array.isArray(res) ? res : (res.data || []);",
+                  "if (items.length > 0 && !pm.collectionVariables.get('lesson_id')) {",
+                  "  pm.collectionVariables.set('lesson_id', items[0].lesson_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Generate Lesson (Nested Spec)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const jobId = res.job_id || (res.data && res.data.job_id);",
+                  "if (jobId) pm.collectionVariables.set('job_id', jobId);",
+                  "const lessonId = res.lesson_id || (res.data && res.data.lesson_id);",
+                  "if (lessonId) pm.collectionVariables.set('lesson_id', lessonId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"spec\": {\n    \"subject\": \"Computer Science\",\n    \"topic\": \"For Loops in Python\",\n    \"programming_language\": \"Python\",\n    \"grade_level\": \"Grade 8\",\n    \"learning_objectives\": [\n      \"Understand loop repetition syntax with range()\",\n      \"Trace loop variables across iterations\"\n    ],\n    \"desired_depth\": \"standard\",\n    \"target_duration_minutes\": 15,\n    \"test_mode\": false\n  },\n  \"provider\": \"gemini\",\n  \"model\": \"gemini-2.5-flash-lite\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "generate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sync All Lessons",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/sync/all",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "sync",
+                "all"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Lesson by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Edit Lesson (New Version)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"For Loops in Python (Teacher Edited)\",\n  \"sections\": [\n    {\n      \"order\": 1,\n      \"title\": \"Counting with range()\",\n      \"purpose\": \"Introduce range(start, stop)\",\n      \"covers_objectives\": [\"Use range() in a for loop\"],\n      \"blocks\": [\n        {\n          \"type\": \"paragraph\",\n          \"text\": \"A for loop repeats a block of code for each number in a sequence.\"\n        },\n        {\n          \"type\": \"code\",\n          \"language\": \"python\",\n          \"code\": \"for i in range(1, 5):\\n    print(i)\",\n          \"expected_output\": \"1\\n2\\n3\\n4\"\n        }\n      ]\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}/edit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}",
+                "edit"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Approve Lesson",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acknowledged_warnings\": []\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}",
+                "approve"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject Lesson",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rejection_reason\": \"Needs simpler examples for Grade 8 students\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}/reject",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}",
+                "reject"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Regenerate Lesson with Teacher Feedback",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "const jobId = res.job_id || (res.data && res.data.job_id);",
+                  "if (jobId) pm.collectionVariables.set('job_id', jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"teacher_feedback\": \"Add a step-by-step trace table showing i at each iteration.\",\n  \"provider\": \"gemini\",\n  \"model\": \"gemini-2.5-flash-lite\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}/regenerate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}",
+                "regenerate"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Student Runtime & Live Interrupt",
+      "item": [
+        {
+          "name": "Get Student Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/students/{{student_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "students",
+                "{{student_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Start Lesson Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.session_id) pm.collectionVariables.set('session_id', res.session_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/start",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "start"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Runtime Session",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/sessions/{{session_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "sessions",
+                "{{session_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Slide Audio Bundle (O(1) Core + Prefix/Suffix)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"provider\": \"elevenlabs\",\n  \"speaking_rate\": 1.0,\n  \"use_personalized\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/segments/{{segment_order}}/audio",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "segments",
+                "{{segment_order}}",
+                "audio"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Answer Section Checkpoint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"student_id\": \"{{student_id}}\",\n  \"section_order\": 1,\n  \"selected_option\": \"Loop ends\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/checkpoints/answer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "checkpoints",
+                "answer"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ask ALMA (Text Q&A)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"student_id\": \"{{student_id}}\",\n  \"current_section_order\": 1,\n  \"question_text\": \"Why does range(1, 5) stop at 4 instead of 5?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/ask-alma",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "ask-alma"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Start Gemini Live Interrupt (Ephemeral Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"student_id\": \"{{student_id}}\",\n  \"current_segment_order\": 1,\n  \"paused_at_seconds\": 14.5,\n  \"voice_name\": \"Kore\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/live-interrupt/start",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "live-interrupt",
+                "start"
+              ]
+            },
+            "description": "Returns `ws_url`, `ephemeral_token`, `client_setup_payload`, and `memory_summary` for direct browser/mobile Gemini Live WebSocket voice chat."
+          },
+          "response": []
+        },
+        {
+          "name": "End Gemini Live Interrupt (Save Transcript Memory)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"student_id\": \"{{student_id}}\",\n  \"current_segment_order\": 1,\n  \"duration_seconds\": 22.0,\n  \"turns\": [\n    {\n      \"student_text\": \"Why did range(1, 5) stop at 4?\",\n      \"alma_text\": \"In Python, range(start, stop) stops right before the stop number 5.\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/live-interrupt/end",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "live-interrupt",
+                "end"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Lesson Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"student_id\": \"{{student_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/runtime/lessons/{{lesson_id}}/complete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runtime",
+                "lessons",
+                "{{lesson_id}}",
+                "complete"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Course Practice Arena",
+      "item": [
+        {
+          "name": "Generate Course Practice Set",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.practice_id) pm.collectionVariables.set('practice_id', res.practice_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"For Loops in Python\",\n  \"programming_language\": \"Python\",\n  \"grade_level\": \"Grade 8\",\n  \"concepts_to_cover\": [\n    \"range() bounds\",\n    \"accumulator pattern\"\n  ],\n  \"provider\": \"gemini\",\n  \"model\": \"gemini-2.5-flash-lite\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/practice/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "practice",
+                "generate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Practice Sets",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/practice",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "practice"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Practice Set by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/practice/{{practice_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "practice",
+                "{{practice_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Submit Practice Code Solution",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"current_difficulty\": \"easy\",\n  \"submitted_code\": \"for i in range(1, 5):\\n    print(i)\",\n  \"hints_used\": 0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/practice/{{practice_id}}/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "practice",
+                "{{practice_id}}",
+                "submit"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Audio & Voice",
+      "item": [
+        {
+          "name": "Batch Synthesize Lesson Audio",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/lessons/{{lesson_id}}/synthesize-audio?provider=elevenlabs&speaking_rate=1.0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "lessons",
+                "{{lesson_id}}",
+                "synthesize-audio"
+              ],
+              "query": [
+                {
+                  "key": "provider",
+                  "value": "elevenlabs"
+                },
+                {
+                  "key": "voice_name",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "speaking_rate",
+                  "value": "1.0"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stream Cached Audio MP3",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/audio/{{audio_filename}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audio",
+                "{{audio_filename}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{bearer_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://your-service.onrender.com"
+    },
+    {
+      "key": "bearer_token",
+      "value": ""
+    },
+    {
+      "key": "api_key",
+      "value": ""
+    },
+    {
+      "key": "lesson_id",
+      "value": ""
+    },
+    {
+      "key": "job_id",
+      "value": ""
+    },
+    {
+      "key": "student_id",
+      "value": "STU-3001"
+    },
+    {
+      "key": "session_id",
+      "value": ""
+    },
+    {
+      "key": "practice_id",
+      "value": ""
+    },
+    {
+      "key": "segment_order",
+      "value": "1"
+    },
+    {
+      "key": "audio_filename",
+      "value": "sample.mp3"
+    }
+  ]
+}

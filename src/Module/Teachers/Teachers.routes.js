@@ -22,8 +22,9 @@ router.post('/', validate(createTeacherSchema), teachersController.create);
 // Public: login a teacher
 router.post('/login', validate(loginTeacherSchema), teachersController.login);
 
-// Authenticated: get own profile
+// Authenticated: get own profile & dashboard summary
 router.get('/profile', authenticate, requireRole('teacher', 'admin'), teachersController.getProfile);
+router.get('/dashboard-summary', authenticate, requireRole('teacher', 'admin'), teachersController.getDashboardSummary);
 
 // Authenticated: update own profile
 router.put('/profile', authenticate, requireRole('teacher', 'admin'), validate(updateTeacherSchema), teachersController.update);

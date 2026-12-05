@@ -1,6 +1,15 @@
 import { ObjectId } from 'mongodb';
 import { db } from '../../DB/db.connection.js';
 
+const lessonIdFilter = (id) => {
+  const str = String(id);
+  const clauses = [{ _id: str }, { lesson_id: str }];
+  if (ObjectId.isValid(str) && String(new ObjectId(str)) === str) {
+    clauses.unshift({ _id: new ObjectId(str) });
+  }
+  return { $or: clauses };
+};
+
 class LessonsRepository {
   get collection() {
     return db.collection('lessons');
@@ -25,6 +34,35 @@ class LessonsRepository {
     return await this.findById(result.insertedId);
   }
 
+  async upsertByLessonId(lessonId, data) {
+    const existing = lessonId ? await this.findById(lessonId) : null;
+    const courseId = data.course_id && typeof data.course_id === 'string' && ObjectId.isValid(data.course_id)
+      ? new ObjectId(data.course_id)
+      : data.course_id ?? existing?.course_id ?? null;
+    const moduleId = data.module_id && typeof data.module_id === 'string' && ObjectId.isValid(data.module_id)
+      ? new ObjectId(data.module_id)
+      : data.module_id ?? existing?.module_id ?? null;
+
+    if (existing) {
+      const { _id, ...rest } = data;
+      await this.collection.updateOne(
+        { _id: existing._id },
+        { $set: { ...rest, course_id: courseId, module_id: moduleId, updated_at: new Date() } }
+      );
+      return await this.findById(existing._id);
+    }
+
+    const created = await this.collection.insertOne({
+      ...data,
+      lesson_id: lessonId || data.lesson_id || null,
+      course_id: courseId,
+      module_id: moduleId,
+      created_at: new Date(),
+      updated_at: new Date()
+    });
+    return await this.findById(created.insertedId);
+  }
+
   async findAll(filter = {}, { summary = false } = {}) {
     const query = { ...filter };
     // Keep course and module constraints together while accepting both stored ID types.
@@ -43,14 +81,20 @@ class LessonsRepository {
   }
 
   async findById(id) {
-    const queryId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
-    return await this.collection.findOne({ _id: queryId });
+    if (!id) return null;
+    if (id instanceof ObjectId) {
+      return await this.collection.findOne({ $or: [{ _id: id }, { lesson_id: id.toHexString() }] });
+    }
+    return await this.collection.findOne(lessonIdFilter(id));
   }
 
   async findByIds(ids = []) {
     if (!ids.length) return [];
     const queryIds = ids.flatMap(id => typeof id === 'string' && ObjectId.isValid(id) ? [new ObjectId(id), id] : [id]);
-    return await this.collection.find({ _id: { $in: queryIds } }).toArray();
+    const stringIds = ids.map(id => String(id));
+    return await this.collection.find({
+      $or: [{ _id: { $in: queryIds } }, { lesson_id: { $in: stringIds } }]
+    }).toArray();
   }
 
   async findByCourseIds(courseIds = []) {
@@ -80,17 +124,20 @@ class LessonsRepository {
   }
 
   async update(id, data) {
-    const queryId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
+    const existing = await this.findById(id);
+    if (!existing) return null;
+    const { _id, ...rest } = data;
     await this.collection.updateOne(
-      { _id: queryId },
-      { $set: { ...data, updated_at: new Date() } }
+      { _id: existing._id },
+      { $set: { ...rest, updated_at: new Date() } }
     );
-    return await this.findById(id);
+    return await this.findById(existing._id);
   }
 
   async delete(id) {
-    const queryId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
-    return await this.collection.deleteOne({ _id: queryId });
+    const existing = await this.findById(id);
+    if (!existing) return { deletedCount: 0 };
+    return await this.collection.deleteOne({ _id: existing._id });
   }
 }
 

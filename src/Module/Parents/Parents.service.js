@@ -311,16 +311,21 @@ class ParentsService {
       });
     });
 
-    const accuracy = totalCheckpoints > 0 ? Math.round((correctCheckpoints / totalCheckpoints) * 100) : 82;
+    const accuracy = totalCheckpoints > 0 ? Math.round((correctCheckpoints / totalCheckpoints) * 100) : null;
 
-    // Calculate weekly activity per day (Mon - Sun)
+    // Calculate weekly activity per day (Mon - Sun) over the last 7 days
     const weeklyCounts = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
     sessions.forEach((s) => {
-      if (s.completed_at) {
-        const d = new Date(s.completed_at);
-        const day = dayNames[d.getDay()];
-        if (weeklyCounts[day] !== undefined) weeklyCounts[day] += 1;
+      const ts = s.completed_at || s.updated_at || s.created_at;
+      if (ts) {
+        const d = new Date(ts);
+        if (d >= sevenDaysAgo) {
+          const day = dayNames[d.getDay()];
+          if (weeklyCounts[day] !== undefined) weeklyCounts[day] += 1;
+        }
       }
     });
 
@@ -337,8 +342,8 @@ class ParentsService {
       lessons_completed: student.lessons_completed || 0,
       struggling_concepts: student.struggling_concepts || [],
       checkpoint_accuracy: accuracy,
-      checkpoints_correct: correctCheckpoints || 9,
-      checkpoints_total: totalCheckpoints || 11,
+      checkpoints_correct: correctCheckpoints,
+      checkpoints_total: totalCheckpoints,
       weekly_activity: weeklyCounts,
       sessions: sessions.length > 0 ? sessions : null,
       achievements: achievements.length > 0 ? achievements : null

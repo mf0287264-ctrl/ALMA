@@ -76,16 +76,17 @@ class AchievementsService {
     const completedCourseIds = (student.completed_courses || []).map((id) => id.toString());
     const completedLessonIds = (student.completed_lessons || []).map((id) => id.toString());
 
-    // Fetch all courses in platform
-    const courses = await db.collection('courses').find({}).toArray();
+    // Fetch published courses in platform
+    const courses = await db.collection('courses').find({ status: 'published' }).toArray();
 
     const courseCatalogAchievements = await Promise.all(
       courses.map(async (course) => {
         const cIdStr = course._id.toString();
-        const courseLessons = await db
+        const rawLessons = await db
           .collection('lessons')
-          .find({ course_id: course._id }, { projection: { _id: 1, topic: 1 } })
+          .find({ course_id: { $in: [course._id, cIdStr] } })
           .toArray();
+        const courseLessons = rawLessons.filter((l) => isPublishedLesson(l));
 
         const totalLessons = courseLessons.length;
         const finishedLessonsCount = courseLessons.filter((l) =>
@@ -115,9 +116,10 @@ class AchievementsService {
           progress: {
             completed_lessons: isCompleted ? totalLessons : finishedLessonsCount,
             total_lessons: totalLessons,
-            percentage:
-              isCompleted || totalLessons === 0
-                ? 100
+            percentage: isCompleted
+              ? 100
+              : totalLessons === 0
+                ? 0
                 : Math.round((finishedLessonsCount / totalLessons) * 100)
           }
         };
@@ -256,10 +258,14 @@ class AchievementsService {
    */
   async completeLesson(studentIdStr, lessonIdStr, proof = {}) {
     const studentId = new ObjectId(studentIdStr);
-    const lessonId = new ObjectId(lessonIdStr);
+    const lessonIdStrNorm = String(lessonIdStr);
+    const lessonQuery = ObjectId.isValid(lessonIdStrNorm) && String(new ObjectId(lessonIdStrNorm)) === lessonIdStrNorm
+      ? { $or: [{ _id: new ObjectId(lessonIdStrNorm) }, { _id: lessonIdStrNorm }, { lesson_id: lessonIdStrNorm }] }
+      : { $or: [{ _id: lessonIdStrNorm }, { lesson_id: lessonIdStrNorm }] };
 
-    const lesson = await db.collection('lessons').findOne({ _id: lessonId });
+    const lesson = await db.collection('lessons').findOne(lessonQuery);
     if (!lesson) throw httpError(404, 'Lesson not found.');
+    const lessonId = lesson._id;
     const student = await studentsRepository.findById(studentIdStr);
     if (!student || !await canStudyLesson({ ...student, role: 'student' }, lesson)) throw httpError(403, 'You do not have access to this lesson.');
     const version = activeLessonVersion(publishedLessonDocument(lesson));
@@ -284,7 +290,7 @@ class AchievementsService {
 
     // Mark or create completed session
     await db.collection('student_lesson_sessions').updateOne(
-      { student_id: studentId, lesson_id: lessonId.toString() },
+      { student_id: studentId, lesson_id: String(lessonId) },
       {
         $set: {
           status: 'completed',

@@ -9,10 +9,9 @@ import PlayerControls, { formatTime } from "./PlayerControls";
 import PredictPrompt from "./PredictPrompt";
 import { getBoardState, getCaptions, getChapters, type Chapter } from "./playback";
 import { useLessonClock } from "./useLessonClock";
-import { useNarration } from "./useNarration";
 import Whiteboard from "./Whiteboard";
 import Confetti from "./Confetti";
-import { useAudioNarration } from "./useAudioNarration";
+import { useAudioNarration, type AudioNarrationStatus } from "./useAudioNarration";
 
 interface WhiteboardPlayerProps {
   /** A lesson part ({ scenes }), a full lesson ({ parts }) or a generator visual_sequence. */
@@ -35,13 +34,20 @@ interface WhiteboardPlayerProps {
   onSandboxQuestion?: (payload: Payload, sceneId: string) => void | Promise<void>;
   /** Adds an "Ask ALMA" button to every sentence. */
   onAsk?: (sentence: string) => void;
+  /** External AI audio synthesis/fetch loading state. */
+  audioLoading?: boolean;
+  /** External AI audio synthesis/fetch error message. */
+  audioError?: string | null;
+  /** Callback to retry fetching or generating AI audio. */
+  onRetryAudio?: () => void;
 }
 
 /** Plays one lesson part: board, ALMA's captions and the controls. */
 export default function WhiteboardPlayer({ lesson, ...rest }: WhiteboardPlayerProps) {
   const part = useMemo(() => toWhiteboardPart(lesson), [lesson]);
-  // A different part remounts the player, which resets the clock, the voice and the questions.
-  return <Player key={JSON.stringify(part)} part={part} {...rest} />;
+  // Key on part identity + scene count so async audio_url attachment does not reset playback.
+  const partKey = `${part.id}::${part.title}::${part.scenes.length}::${part.duration_seconds}`;
+  return <Player key={partKey} part={part} {...rest} />;
 }
 
 function Player({
@@ -55,12 +61,14 @@ function Player({
   continueLabel = "Continue",
   onSandboxQuestion,
   onAsk,
+  audioLoading = false,
+  audioError = null,
+  onRetryAudio,
 }: Omit<WhiteboardPlayerProps, "lesson"> & { part: WhiteboardPart }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const captions = useMemo(() => getCaptions(part.scenes), [part.scenes]);
   const chapters = useMemo(() => getChapters(part.scenes), [part.scenes]);
   const gates = useMemo(() => captions.slice(1).map((caption) => caption.time), [captions]);
-  const speaking = useRef(false);
 
   const [voiceOn, setVoiceOn] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -77,7 +85,6 @@ function Player({
     autoplay,
     gates,
     stops,
-    isHeld: () => speaking.current,
     onEnd,
   });
 
@@ -86,8 +93,25 @@ function Player({
   const isIdle = status === "idle" && elapsed === 0;
   const talking = playing && board.caption !== null;
 
-  const recorded = useAudioNarration({ url: part.audio_url, elapsed, playing, enabled: voiceOn, speed, revision: timeline.revision });
-  useNarration({ captions, elapsed, playing, enabled: voiceOn && !recorded, speed, speakingRef: speaking, revision: timeline.revision, narration: captions.length ? null : part.narration });
+  const audio = useAudioNarration({
+    url: part.audio_url,
+    elapsed,
+    playing,
+    enabled: voiceOn,
+    speed,
+    revision: timeline.revision,
+  });
+
+  const effectiveAudioStatus: AudioNarrationStatus = audioLoading
+    ? "loading"
+    : audioError && !part.audio_url
+      ? "error"
+      : audio.status;
+  const effectiveAudioError = audioError || audio.error;
+  const handleRetryAudio = () => {
+    if (part.audio_url) audio.retry();
+    onRetryAudio?.();
+  };
 
   /* ---------------------------------------------------------- questions */
 
@@ -312,6 +336,14 @@ function Player({
           onVoice={() => setVoiceOn((on) => !on)}
           onFullscreen={toggleFullscreen}
           onChapter={jumpToChapter}
+          volume={audio.volume}
+          onVolume={(val) => {
+            if (val > 0 && !voiceOn) setVoiceOn(true);
+            audio.setVolume(val);
+          }}
+          audioStatus={effectiveAudioStatus}
+          audioError={effectiveAudioError}
+          onRetryAudio={handleRetryAudio}
         />
         {transcript && (
           <div className="wb-panel-in mt-3 max-h-64 overflow-y-auto rounded-2xl border border-[#e8eeea] bg-white p-4" aria-label="Lesson transcript">

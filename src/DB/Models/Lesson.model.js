@@ -80,6 +80,7 @@ const sectionSchema = new mongoose.Schema({
   order: { type: Number, required: true },
   title: { type: String, required: true },
   purpose: { type: String, required: true },
+  hidden: { type: Boolean, default: false },
   covers_objectives: [{ type: String }],
 
   // Primary teaching content
@@ -137,6 +138,17 @@ const lessonSchema = new mongoose.Schema(
   {
     course_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', default: null },
     module_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Module', default: null },
+    order: { type: Number, default: null },
+    status: { type: String, enum: ['draft', 'published', 'archived'], default: 'draft' },
+    student_visibility: {
+      introduction: { type: Boolean, default: true },
+      explanations: { type: Boolean, default: true },
+      examples: { type: Boolean, default: true },
+      whiteboard: { type: Boolean, default: true },
+      checkpoints: { type: Boolean, default: true },
+      exercises: { type: Boolean, default: true },
+      conclusion: { type: Boolean, default: true },
+    },
     topic: { type: String, required: true, trim: true },
     programming_language: { type: String, default: 'Python' },
     grade_level: { type: String, required: true },

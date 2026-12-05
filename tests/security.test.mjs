@@ -274,8 +274,8 @@ test("teacher ownership, account ownership and administrator-only verification a
         "POST",
         { topic: "Loops" },
       )
-    ).error.statusCode,
-    403,
+    ).error,
+    undefined,
   );
   assert.equal(
     (

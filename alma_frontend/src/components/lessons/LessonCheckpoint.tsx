@@ -1,18 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { Check, CheckCircle2, Lightbulb, RotateCcw } from "lucide-react";
-import type { LessonSection } from "@/types/Lesson.type";
+import { Check, CheckCircle2, Lightbulb, Loader2, RotateCcw } from "lucide-react";
+import type { LessonBlock, LessonSection } from "@/types/Lesson.type";
 import LessonBlocks from "./LessonBlocks";
+
+export interface CheckpointEvalResult {
+  is_correct: boolean;
+  explanation?: string;
+  detected_misconception?: string | null;
+  feedback_message?: string;
+  remediation_blocks?: LessonBlock[] | null;
+}
 
 export default function LessonCheckpoint({
   section,
   passedAnswer,
   onPass,
+  onSubmitCheckpoint,
 }: {
   section: LessonSection;
   passedAnswer?: string;
   onPass: (answer: string) => void;
+  onSubmitCheckpoint?: (selectedOption: string) => Promise<CheckpointEvalResult | null>;
 }) {
   const check = section.diagnostic_check!;
   const [selected, setSelected] = useState(passedAnswer ?? "");
@@ -20,12 +30,40 @@ export default function LessonCheckpoint({
     passedAnswer ? "correct" : null,
   );
   const [hint, setHint] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<string | null>(null);
+  const [aiRemediation, setAiRemediation] = useState<LessonBlock[] | null>(null);
   const passed = result === "correct";
-  const feedback = check.misconception_map?.[selected];
+  const feedback = aiFeedback || check.misconception_map?.[selected];
 
-  function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!selected || passed) return;
+    if (!selected || passed || submitting) return;
+
+    if (onSubmitCheckpoint) {
+      setSubmitting(true);
+      try {
+        const evalResult = await onSubmitCheckpoint(selected);
+        if (evalResult) {
+          if (evalResult.is_correct) {
+            setResult("correct");
+            setAiFeedback(evalResult.explanation || evalResult.feedback_message || null);
+            onPass(selected);
+          } else {
+            setResult("incorrect");
+            setAiFeedback(evalResult.detected_misconception || evalResult.feedback_message || null);
+            if (Array.isArray(evalResult.remediation_blocks) && evalResult.remediation_blocks.length) {
+              setAiRemediation(evalResult.remediation_blocks);
+            }
+            setHint(true);
+          }
+          return;
+        }
+      } finally {
+        setSubmitting(false);
+      }
+    }
+
     if (selected === check.correct_answer) {
       setResult("correct");
       onPass(selected);
@@ -59,7 +97,7 @@ export default function LessonCheckpoint({
         )}
       </div>
       <form onSubmit={submit}>
-        <fieldset disabled={passed}>
+        <fieldset disabled={passed || submitting}>
           <legend className="mb-4 w-full whitespace-pre-line text-sm font-semibold leading-7 text-[#10292e]">
             {check.question_text}
           </legend>
@@ -84,6 +122,7 @@ export default function LessonCheckpoint({
                     onChange={() => {
                       setSelected(option);
                       setResult(null);
+                      setAiFeedback(null);
                     }}
                     className="mt-1 h-4 w-4 shrink-0 accent-[#118a80]"
                   />
@@ -113,11 +152,15 @@ export default function LessonCheckpoint({
           {!passed && (
             <button
               type="submit"
-              disabled={!selected}
+              disabled={!selected || submitting}
               className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#10292e] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#1b3438] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {result === "incorrect" && <RotateCcw className="h-3.5 w-3.5" />}
-              Check answer
+              {submitting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                result === "incorrect" && <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              {submitting ? "Checking…" : "Check answer"}
             </button>
           )}
         </div>
@@ -146,9 +189,11 @@ export default function LessonCheckpoint({
           </p>
           <LessonBlocks
             blocks={
-              section.remediation_blocks?.length
-                ? section.remediation_blocks
-                : [{ type: "paragraph", text: check.explanation }]
+              aiRemediation?.length
+                ? aiRemediation
+                : section.remediation_blocks?.length
+                  ? section.remediation_blocks
+                  : [{ type: "paragraph", text: check.explanation }]
             }
           />
         </div>

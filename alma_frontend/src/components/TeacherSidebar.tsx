@@ -12,6 +12,7 @@ import {
   Compass,
   BookOpen,
   BookMarked,
+  Code2,
   Sparkles,
   FileCheck,
   Users,
@@ -39,6 +40,7 @@ const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
   { label: "Courses", href: "/teacher/courses", icon: BookOpen },
   { label: "Lessons", href: "/teacher/lessons", icon: BookMarked },
   { label: "AI Generation", href: "/teacher/ai-generation", icon: Sparkles },
+  { label: "Practice Arena", href: "/teacher/practice", icon: Code2 },
   { label: "Assessments", href: "/teacher/assessments", icon: FileCheck },
   { label: "Student Performance", href: "/teacher/students", icon: TrendingUp },
   { label: "Achievements", href: "/teacher/achievements", icon: Award },
@@ -176,11 +178,6 @@ export default function TeacherSidebar({ className = "" }: { className?: string 
       >
         {/* Navigation Area */}
         <div className="min-h-0 flex-1 sidebar-tabs-slider py-4 px-3 space-y-4">
-          {user && !user.is_verified && !isCollapsed && (
-            <p role="status" className="rounded-xl bg-[#fff7ee] p-3 text-xs leading-relaxed text-[#607274]">
-              Your account is awaiting school approval. An administrator must verify it before you can create classes or access student data.
-            </p>
-          )}
           {/* Header with Logo and Collapse Toggle */}
           <div
             className={`flex items-center ${

@@ -203,6 +203,7 @@ export async function runLessonGeneration(
       course_id: job.course_id || null,
       module_id: job.module_id || null,
       created_by: job.requested_by || null,
+      status: "draft",
       current_version_no: 1,
       approved_version_no: null,
       versions: [

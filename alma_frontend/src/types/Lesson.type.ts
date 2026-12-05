@@ -18,6 +18,42 @@ export interface LessonCheckpoint {
   explanation: string;
 }
 
+export interface SpeechSegment {
+  topic_title?: string;
+  order_in_topic?: number;
+  order_in_lesson: number;
+  title: string;
+  narration_text: string;
+  word_count?: number;
+  est_seconds: number;
+  attached_code?: string | null;
+  attached_code_language?: string | null;
+  audio_file?: string | null;
+  audio_url?: string | null;
+}
+
+export interface LessonSegmentation {
+  lesson_title: string;
+  total_segments: number;
+  est_total_duration_minutes: number;
+  topics?: {
+    topic_title: string;
+    order: number;
+    purpose: string;
+    segments: SpeechSegment[];
+  }[];
+}
+
+export interface StudentVisibility {
+  introduction: boolean;
+  explanations: boolean;
+  examples: boolean;
+  whiteboard: boolean;
+  checkpoints: boolean;
+  exercises: boolean;
+  conclusion: boolean;
+}
+
 export interface LessonSection {
   order: number;
   title: string;
@@ -27,6 +63,7 @@ export interface LessonSection {
   whiteboard?: unknown;
   diagnostic_check?: LessonCheckpoint | null;
   remediation_blocks?: LessonBlock[];
+  hidden?: boolean;
 }
 
 export interface LessonVersion {
@@ -36,10 +73,14 @@ export interface LessonVersion {
   introduction?: LessonBlock[];
   sections?: LessonSection[];
   conclusion?: LessonBlock[];
+  segments?: SpeechSegment[];
+  teacher_feedback?: string | null;
+  created_at?: string;
 }
 
 export interface LessonSummary {
   _id: string;
+  lesson_id?: string;
   topic: string;
   title?: string;
   course_id?: string;
@@ -50,6 +91,12 @@ export interface LessonSummary {
   grade_level?: string;
   target_duration_minutes?: number;
   status?: string;
+  order?: number;
+  student_visibility?: Partial<StudentVisibility>;
+  current_state?: string;
+  current_version_no?: number;
+  approved_version_no?: number | null;
+  versions_count?: number;
   has_whiteboard?: boolean;
   section_count?: number;
   version_no?: number;
@@ -59,13 +106,20 @@ export interface LessonSummary {
 }
 
 export interface LessonDocument extends LessonSummary {
-  approved_version_no?: number | null;
-  current_version_no?: number;
   versions?: LessonVersion[];
   sections?: LessonSection[];
   blocks?: LessonBlock[];
   whiteboard?: unknown;
   diagnostic_check?: LessonCheckpoint | null;
+  content?: {
+    title?: string;
+    introduction?: LessonBlock[];
+    sections?: LessonSection[];
+    conclusion?: LessonBlock[];
+  };
+  segmentation?: LessonSegmentation | null;
+  validation_report?: Record<string, unknown> | null;
+  spec?: Record<string, unknown> | null;
 }
 
 export interface PlayerLesson extends LessonSummary {
@@ -73,4 +127,5 @@ export interface PlayerLesson extends LessonSummary {
   sections: LessonSection[];
   introduction: LessonBlock[];
   conclusion: LessonBlock[];
+  segments?: SpeechSegment[];
 }

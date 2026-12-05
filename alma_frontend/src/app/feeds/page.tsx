@@ -11,7 +11,7 @@ import Sidebar from "@/components/Sidebar";
 import TeacherSidebar from "@/components/TeacherSidebar";
 import ParentSidebar from "@/components/ParentSidebar";
 import api from "@/services/api";
-import { useAuth } from "@/app/_Context/AuthContext";
+import { useAuth, getProfileImageUrl } from "@/app/_Context/AuthContext";
 import {
   Compass,
   Sparkles,
@@ -134,6 +134,11 @@ export default function FeedsPage() {
   const [shareModalPost, setShareModalPost] = useState<PostItem | null>(null);
   const [shareComment, setShareComment] = useState("");
   const [isSharing, setIsSharing] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
+
+  const currentUserAvatar = getProfileImageUrl(
+    user?.profile_image || (user as { profileImage?: string | null } | null)?.profileImage
+  );
 
   // Render appropriate sidebar based on role
   const renderRoleSidebar = () => {
@@ -177,37 +182,21 @@ export default function FeedsPage() {
     try {
       setLoadingAchievements(true);
       const res = await api.get("/achievements");
-      if (res.data?.success && res.data?.data?.earned) {
-        setAvailableAchievements(res.data.data.earned);
+      const unlocked = res.data?.data?.unlocked;
+      if (res.data?.success && Array.isArray(unlocked)) {
+        setAvailableAchievements(
+          unlocked.map((a: { course_title?: string; title?: string; badge_title?: string; color?: string }) => ({
+            course_title: a.course_title || a.title || "Course",
+            badge_title: a.badge_title || a.title || "Achievement",
+            color: a.color || "#ffa11f",
+          })),
+        );
       } else {
-        // Fallback default achievements
-        setAvailableAchievements([
-          {
-            course_title: "Algorithms Lab",
-            badge_title: "Algorithmic Master",
-            color: "#ffa11f",
-          },
-          {
-            course_title: "Intro to Python",
-            badge_title: "Python Pioneer",
-            color: "#118a80",
-          },
-          {
-            course_title: "Data Basics",
-            badge_title: "Data Structurer",
-            color: "#9333ea",
-          },
-        ]);
+        setAvailableAchievements([]);
       }
     } catch (err) {
       console.error("Error loading achievements:", err);
-      setAvailableAchievements([
-        {
-          course_title: "Algorithms Lab",
-          badge_title: "Algorithmic Master",
-          color: "#ffa11f",
-        },
-      ]);
+      setAvailableAchievements([]);
     } finally {
       setLoadingAchievements(false);
     }
@@ -457,9 +446,20 @@ export default function FeedsPage() {
             <div className="bg-white rounded-3xl border border-[#e8eeea] shadow-xs p-5 transition-all">
               <form onSubmit={handleCreatePost} className="space-y-4">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-full bg-linear-to-br from-[#118a80] to-[#0f5953] text-white flex items-center justify-center font-black text-sm shrink-0 shadow-2xs">
-                    {user?.first_name ? user.first_name[0] : "A"}
-                    {user?.last_name ? user.last_name[0] : ""}
+                  <div className="w-10 h-10 rounded-full overflow-hidden bg-linear-to-br from-[#118a80] to-[#0f5953] text-white flex items-center justify-center font-black text-sm shrink-0 shadow-2xs">
+                    {currentUserAvatar && !failedAvatars["composer"] ? (
+                      <img
+                        src={currentUserAvatar}
+                        alt={user?.first_name || "Profile"}
+                        onError={() => setFailedAvatars((prev) => ({ ...prev, composer: true }))}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        {user?.first_name ? user.first_name[0] : "A"}
+                        {user?.last_name ? user.last_name[0] : ""}
+                      </>
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-2">
@@ -688,9 +688,11 @@ export default function FeedsPage() {
               ) : (
                 /* Render Post Cards */
                 filteredPosts.map((post) => {
-                  const isAuthor =
-                    post.author_id === (user?._id || user?.id) ||
-                    user?.role === "admin";
+                  const isOwnPost = post.author_id === (user?._id || user?.id);
+                  const isAuthor = isOwnPost || user?.role === "admin";
+                  const authorAvatarUrl = getProfileImageUrl(
+                    post.author_image || (isOwnPost ? (user?.profile_image || (user as { profileImage?: string | null } | null)?.profileImage) : null)
+                  );
                   const isAchievementPost =
                     post.tags?.includes("achievement") ||
                     post.title?.toLowerCase().includes("badge") ||
@@ -705,8 +707,19 @@ export default function FeedsPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="relative shrink-0">
-                            <div className="w-10 h-10 rounded-full bg-linear-to-br from-[#118a80] to-[#0f5953] text-white flex items-center justify-center font-black text-xs shadow-2xs border border-[#118a80]/20">
-                              {post.author_name[0] || "A"}
+                            <div className="w-10 h-10 rounded-full overflow-hidden bg-linear-to-br from-[#118a80] to-[#0f5953] text-white flex items-center justify-center font-black text-xs shadow-2xs border border-[#118a80]/20">
+                              {authorAvatarUrl && !failedAvatars[post._id] ? (
+                                <img
+                                  src={authorAvatarUrl}
+                                  alt={post.author_name || "Author"}
+                                  onError={() =>
+                                    setFailedAvatars((prev) => ({ ...prev, [post._id]: true }))
+                                  }
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span>{post.author_name?.[0]?.toUpperCase() || "A"}</span>
+                              )}
                             </div>
                             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                           </div>

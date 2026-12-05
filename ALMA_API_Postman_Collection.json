@@ -1,0 +1,3309 @@
+{
+  "info": {
+    "_postman_id": "alma-api-v1-collection",
+    "name": "ALMA Platform API (v1)",
+    "description": "# ALMA Educational Platform API — Mobile & Client Integration Guide\n\n## Base URL\n- Production: `https://api.alma-academy.tech/api/v1`\n- Static Media (Production): `https://api.alma-academy.tech` (e.g. `{{mediaBaseUrl}}/uploads/Profiles/<file>.png`)\n- Local Dev: `http://127.0.0.1:5000/api/v1`\n\n## Authentication Flow (JWT Bearer + Refresh Token Rotation)\n1. Call **Login** or **Register** for your role (`student`, `teacher`, `parent`, or `admin`).\n2. The Postman test script automatically saves `accessToken` and `refreshToken` into collection variables.\n3. All protected endpoints inherit `Authorization: Bearer {{accessToken}}` from the collection.\n4. When `accessToken` expires (`401`), call `POST /auth/refresh-token` with `{{refreshToken}}`. Refresh tokens rotate on every use and revoke the entire session family if reused or logged out.\n5. Call `POST /auth/logout` with the Bearer token to invalidate the session.\n\n## Important Notes for Mobile Devs\n- **Passwords**: Minimum **12 characters** (max 128) on registration/password update.\n- **Profile Picture Upload**: `multipart/form-data` with field key `profile` (also accepts `profile_image`, `file`, `avatar`). Must be a genuine `.jpg`, `.jpeg`, `.png`, or `.webp` image <= 4 MB (verified by file signature). Rate limit: 5 uploads/hour.\n- **Compressed bodies**: Do NOT send `Content-Encoding: gzip` on requests (415 error). Max request size 2 MB JSON / 5 MB total.\n- **CORS**: Mobile native clients (without `Origin` header) are allowed; web origins must match `CORS_ORIGINS`.\n- **Rate Limits**: Global 600/min, Login 15/15min, Registration 40/hr, AI Lesson Generation 5/hr, Class Join 15/15min.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://api.alma-academy.tech/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "mediaBaseUrl",
+      "value": "https://api.alma-academy.tech",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "teacherId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "parentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "childId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "courseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "moduleId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lessonId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jobId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assessmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "quizId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "postId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "groupId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "partnerId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "achievementId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Health & System",
+      "description": "Server health check and static media info.",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Returns `{ \"status\": \"healthy\" }` when API is up.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Auth & Session",
+      "description": "Token refresh and logout (session family revocation).",
+      "item": [
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh-token"
+              ]
+            },
+            "description": "Exchanges a valid `refreshToken` for a new `{ accessToken, refreshToken }` pair. Automatically updates collection variables.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Requires `Authorization: Bearer {{accessToken}}`. Invalidates the access token and revokes the session family.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Students (Auth, Profile & Social)",
+      "description": "Student registration, login, profile management, dashboard summary, and friend/social graph.",
+      "item": [
+        {
+          "name": "Register Student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Public. Password must be at least 12 characters. Returns student object + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Omar\",\n  \"last_name\": \"Hassan\",\n  \"email\": \"omar.student@example.com\",\n  \"password\": \"StrongPassword123!\",\n  \"grade_level\": \"Grade 8\",\n  \"school_name\": \"ALMA Academy\",\n  \"learning_for\": \"me\",\n  \"age_group\": \"13-15\",\n  \"coding_experience\": \"beginner\",\n  \"learning_styles\": [\n    \"visual\",\n    \"interactive\"\n  ],\n  \"gender\": \"male\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/students/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "login"
+              ]
+            },
+            "description": "Public. Returns student + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"omar.student@example.com\",\n  \"password\": \"StrongPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Student Profile (Me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "profile"
+              ]
+            },
+            "description": "Authenticated (student/admin). Returns the current student profile from DB."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Student Profile (Me)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Authenticated (student/admin). Updates own student profile fields.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Omar\",\n  \"last_name\": \"Hassan\",\n  \"grade_level\": \"Grade 9\",\n  \"school_name\": \"ALMA Academy\",\n  \"learning_styles\": [\n    \"visual\",\n    \"hands-on\"\n  ],\n  \"coding_experience\": \"intermediate\",\n  \"address\": \"Cairo, Egypt\",\n  \"parent_phone\": \"+201000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Student Name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/students/name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "name"
+              ]
+            },
+            "description": "Authenticated (student/admin). Also supports `PUT /students/name` and camelCase `firstName`/`lastName`. Min 2 chars each.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Omar\",\n  \"last_name\": \"Hassan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Student Profile Picture",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/profile-picture",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "profile-picture"
+              ]
+            },
+            "description": "Authenticated (student/admin). Also supports `POST /students/profile-picture`. Field name: `profile` (or `profile_image`, `file`, `avatar`).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "profile",
+                  "type": "file",
+                  "src": "",
+                  "description": "JPG, PNG, or WebP image (max 4 MB)"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Student Dashboard Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/dashboard-summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "dashboard-summary"
+              ]
+            },
+            "description": "Authenticated (student/admin). Returns streak, lessons completed, recent activity, recommendations."
+          },
+          "response": []
+        },
+        {
+          "name": "Search Students",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/search?q=omar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "omar",
+                  "description": "Search query by name or email",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Authenticated. Searches students matching `q`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Friends",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/friends/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "friends",
+                "me"
+              ]
+            },
+            "description": "Authenticated. Returns friends list and pending friend requests."
+          },
+          "response": []
+        },
+        {
+          "name": "Send Friend Request",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}/friend-request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}",
+                "friend-request"
+              ]
+            },
+            "description": "Authenticated. Also works as `POST /students/friend-request/:id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Accept Friend Request",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}/accept-friend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}",
+                "accept-friend"
+              ]
+            },
+            "description": "Authenticated. Also works as `POST /students/accept-friend-request/:id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Reject Friend Request",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}/reject-friend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}",
+                "reject-friend"
+              ]
+            },
+            "description": "Authenticated. Also works as `POST /students/reject-friend-request/:id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Student Following",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}/following",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}",
+                "following"
+              ]
+            },
+            "description": "Authenticated. Returns users followed by `:id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Student Followers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}/followers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}",
+                "followers"
+              ]
+            },
+            "description": "Authenticated. Returns followers of `:id`."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Students (Teacher/Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "For `teacher`/`admin`, returns all students. For `student`, returns own profile."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Student By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Authenticated. Returns student details by ID."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Own Student Account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Authenticated (student/admin). Deletes own student account."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04. Teachers (Auth, Profile & Directory)",
+      "description": "Teacher registration, login, profile updates, and teacher directory.",
+      "item": [
+        {
+          "name": "Register Teacher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teachers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers"
+              ]
+            },
+            "description": "Public. Password min 12 chars. Returns teacher + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Sara\",\n  \"last_name\": \"Ali\",\n  \"email\": \"sara.teacher@example.com\",\n  \"password\": \"StrongPassword123!\",\n  \"specialization\": \"Computer Science\",\n  \"school_name\": \"ALMA Academy\",\n  \"phone_number\": \"+201111111111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Teacher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "login"
+              ]
+            },
+            "description": "Public. Returns teacher + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sara.teacher@example.com\",\n  \"password\": \"StrongPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Teacher Profile (Me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "profile"
+              ]
+            },
+            "description": "Authenticated (teacher/admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Teacher Profile (Me)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "profile"
+              ]
+            },
+            "description": "Authenticated (teacher/admin). Also works on `PUT /teachers`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Sara\",\n  \"last_name\": \"Ali\",\n  \"specialization\": \"Algorithms & Python\",\n  \"school_name\": \"ALMA Academy\",\n  \"phone_number\": \"+201111111111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Teacher Name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "name"
+              ]
+            },
+            "description": "Authenticated (teacher/admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Sara\",\n  \"last_name\": \"Ali\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Teacher Profile Picture",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/profile-picture",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "profile-picture"
+              ]
+            },
+            "description": "Authenticated (teacher/admin). Also supports `POST /teachers/profile-picture`.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "profile",
+                  "type": "file",
+                  "src": "",
+                  "description": "JPG, PNG, or WebP image (max 4 MB)"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List All Teachers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teachers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers"
+              ]
+            },
+            "description": "Authenticated (any role)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Teacher By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/{{teacherId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "{{teacherId}}"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Teacher By ID",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teachers/{{teacherId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teachers",
+                "{{teacherId}}"
+              ]
+            },
+            "description": "Authenticated (teacher/admin)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05. Parents (Auth, Children & Messaging)",
+      "description": "Parent registration, login, child linking, progress tracking, and teacher/support messaging.",
+      "item": [
+        {
+          "name": "Register Parent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents"
+              ]
+            },
+            "description": "Public. `relation`: `father` | `mother` | `guardian`. Optionally pass `child_email` or `child_student_code`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Khaled\",\n  \"last_name\": \"Hassan\",\n  \"email\": \"khaled.parent@example.com\",\n  \"password\": \"StrongPassword123!\",\n  \"phone_number\": \"+201222222222\",\n  \"relation\": \"father\",\n  \"child_email\": \"omar.student@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Parent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "login"
+              ]
+            },
+            "description": "Public. Returns parent + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"khaled.parent@example.com\",\n  \"password\": \"StrongPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Parent Profile (Me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "profile"
+              ]
+            },
+            "description": "Authenticated (parent only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Parent Profile (Me)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "profile"
+              ]
+            },
+            "description": "Authenticated (parent only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Khaled\",\n  \"last_name\": \"Hassan\",\n  \"phone_number\": \"+201222222222\",\n  \"privacy_settings\": {\n    \"show_alma_questions\": false,\n    \"show_session_times\": true,\n    \"weekly_report_email\": true\n  },\n  \"alert_rules\": {\n    \"streak_broken\": true,\n    \"new_struggling_concept\": true,\n    \"session_abandoned\": false,\n    \"new_achievement\": true,\n    \"delivery_channel\": \"email\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Parent Name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents/name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "name"
+              ]
+            },
+            "description": "Authenticated (parent only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Khaled\",\n  \"last_name\": \"Hassan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Parent Profile Picture",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/profile-picture",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "profile-picture"
+              ]
+            },
+            "description": "Authenticated (parent only).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "profile",
+                  "type": "file",
+                  "src": "",
+                  "description": "JPG, PNG, or WebP image (max 4 MB)"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Linked Children",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/children",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "children"
+              ]
+            },
+            "description": "Authenticated (parent only). Returns all linked student accounts."
+          },
+          "response": []
+        },
+        {
+          "name": "Link Child",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents/link-child",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "link-child"
+              ]
+            },
+            "description": "Authenticated (parent only). Provide `child_email` or `child_student_code` (or `student_code`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"child_email\": \"omar.student@example.com\",\n  \"child_student_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unlink Child",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/child/{{childId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "child",
+                "{{childId}}"
+              ]
+            },
+            "description": "Authenticated (parent only). Also supports `POST /parents/unlink-child` with `{ \"child_id\": \"...\" }`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Child Progress",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/child/{{childId}}/progress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "child",
+                "{{childId}}",
+                "progress"
+              ]
+            },
+            "description": "Authenticated (parent only). Returns child learning progress, streaks, struggling concepts, and activity."
+          },
+          "response": []
+        },
+        {
+          "name": "Send Message to Teacher / Support",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/parents/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "messages"
+              ]
+            },
+            "description": "Authenticated (parent only). `type`: `teacher` | `support`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"teacher\",\n  \"teacher_id\": \"{{teacherId}}\",\n  \"inquiry_type\": \"Academic Progress\",\n  \"related_child_id\": \"{{childId}}\",\n  \"subject\": \"Weekly Python progress\",\n  \"message\": \"Hello, how is Omar doing in loops?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Parent Messages",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents",
+                "messages"
+              ]
+            },
+            "description": "Authenticated (parent only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Own Parent Account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/parents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "parents"
+              ]
+            },
+            "description": "Authenticated (parent only)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06. Users (Shared Profile & Name)",
+      "description": "Role-agnostic endpoints for updating name and profile picture using any valid Bearer token.",
+      "item": [
+        {
+          "name": "Update Name (Any Role)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "name"
+              ]
+            },
+            "description": "Authenticated (any role). Also supports `PUT /users/name`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"UpdatedFirst\",\n  \"last_name\": \"UpdatedLast\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Profile Picture (Any Role)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/profile-picture",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "profile-picture"
+              ]
+            },
+            "description": "Authenticated (any role). Also supports `POST /users/profile-picture`. Returns updated image path.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "profile",
+                  "type": "file",
+                  "src": "",
+                  "description": "JPG, PNG, or WebP image (max 4 MB)"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07. Admins",
+      "description": "Admin authentication, teacher approvals, guardian linking, and admin CRUD.",
+      "item": [
+        {
+          "name": "Login Admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admins/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "login"
+              ]
+            },
+            "description": "Public. Returns admin + `accessToken` + `refreshToken`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@alma.edu\",\n  \"password\": \"AdminPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data) {",
+                  "  if (json.data.accessToken) pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "  if (json.data.student?._id) pm.collectionVariables.set(\"studentId\", json.data.student._id);",
+                  "  if (json.data.teacher?._id) pm.collectionVariables.set(\"teacherId\", json.data.teacher._id);",
+                  "  if (json.data.parent?._id) pm.collectionVariables.set(\"parentId\", json.data.parent._id);",
+                  "  if (json.data.admin?._id) pm.collectionVariables.set(\"adminId\", json.data.admin._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins"
+              ]
+            },
+            "description": "Requires admin role.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Super\",\n  \"last_name\": \"Admin\",\n  \"email\": \"newadmin@alma.edu\",\n  \"password\": \"AdminPassword123!\",\n  \"permissions\": [\n    \"all\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Admin Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admins/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "profile"
+              ]
+            },
+            "description": "Requires admin role."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Admins",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admins/list",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "list"
+              ]
+            },
+            "description": "Requires admin role."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify / Approve Teacher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admins/teacher-approvals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "teacher-approvals"
+              ]
+            },
+            "description": "Requires admin role.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"teacher_id\": \"{{teacherId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Link Guardian to Student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admins/guardian-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "guardian-links"
+              ]
+            },
+            "description": "Requires admin role.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parent_id\": \"{{parentId}}\",\n  \"student_id\": \"{{studentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Admin Name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admins/name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "name"
+              ]
+            },
+            "description": "Requires admin role.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Super\",\n  \"last_name\": \"Admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Admin Profile Picture",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admins/profile-picture",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admins",
+                "profile-picture"
+              ]
+            },
+            "description": "Requires admin role.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "profile",
+                  "type": "file",
+                  "src": "",
+                  "description": "JPG, PNG, or WebP image (max 4 MB)"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08. Posts & Social Feed",
+      "description": "Community posts, personalized home feed, likes, bookmarks, and sharing.",
+      "item": [
+        {
+          "name": "Get All Posts (Explore)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts?page=1&limit=20&tag=&author_id=&role=&search=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number (default 1)",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (max 100)",
+                  "disabled": false
+                },
+                {
+                  "key": "tag",
+                  "value": "",
+                  "description": "Filter by tag",
+                  "disabled": true
+                },
+                {
+                  "key": "author_id",
+                  "value": "",
+                  "description": "Filter by author ObjectId",
+                  "disabled": true
+                },
+                {
+                  "key": "role",
+                  "value": "",
+                  "description": "Filter by author role",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Search post content",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Optional auth. If authenticated, returns `is_liked` and `is_bookmarked` flags and respects post visibility."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Home Feed (Following)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/feed?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "feed"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Authenticated. Also available at `GET /posts/home-feed`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Post",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts"
+              ]
+            },
+            "description": "Authenticated. `visibility`: `public` | `followers` | `friends`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Just finished Python Loops!\",\n  \"content\": \"Learned how range() works with zero-indexing today.\",\n  \"media\": [],\n  \"tags\": [\n    \"python\",\n    \"loops\"\n  ],\n  \"visibility\": \"public\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Single Post",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}"
+              ]
+            },
+            "description": "Optional auth."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Post Likes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}/likes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}",
+                "likes"
+              ]
+            },
+            "description": "Returns count and list of users who liked the post.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Post",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}"
+              ]
+            },
+            "description": "Authenticated (author or admin only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Post Title\",\n  \"content\": \"Updated post content.\",\n  \"tags\": [\n    \"python\"\n  ],\n  \"visibility\": \"public\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Post",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}"
+              ]
+            },
+            "description": "Authenticated (author or admin only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Toggle Like Post",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}/like",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}",
+                "like"
+              ]
+            },
+            "description": "Authenticated. Toggles like. Also works on `PUT /posts/:id/like-unlike`."
+          },
+          "response": []
+        },
+        {
+          "name": "Toggle Bookmark Post",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}/bookmark",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}",
+                "bookmark"
+              ]
+            },
+            "description": "Authenticated. Toggles bookmark. Also works on `PUT /posts/:id/bookmark-unbookmark`."
+          },
+          "response": []
+        },
+        {
+          "name": "Share Post",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}/share",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}",
+                "share"
+              ]
+            },
+            "description": "Authenticated. Also supports `POST /posts/share` with `post_id` in body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Check out this great post!\",\n  \"title\": \"Shared insight\",\n  \"visibility\": \"public\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09. Direct Messages",
+      "description": "1-on-1 direct messaging between users.",
+      "item": [
+        {
+          "name": "Get Message Threads",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/threads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "threads"
+              ]
+            },
+            "description": "Authenticated. Returns list of recent conversation threads."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Conversation with Partner",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{partnerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{partnerId}}"
+              ]
+            },
+            "description": "Authenticated. Returns message history with `partnerId`."
+          },
+          "response": []
+        },
+        {
+          "name": "Send Direct Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{partnerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{partnerId}}"
+              ]
+            },
+            "description": "Authenticated.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hey! Want to study Python together?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10. Teacher Groups (Classes)",
+      "description": "Classrooms created by teachers, joined by students via class_code, with lessons, tasks, and group chat.",
+      "item": [
+        {
+          "name": "Create Class Group (Teacher)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups"
+              ]
+            },
+            "description": "Authenticated (Teacher only). Generates a unique `class_code`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grade 8 Python - Section A\",\n  \"description\": \"Introductory Python programming class\",\n  \"subject\": \"Computer Science\",\n  \"grade_level\": \"Grade 8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Groups",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/my-groups",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "my-groups"
+              ]
+            },
+            "description": "Authenticated. Teachers get authored groups; students get joined groups."
+          },
+          "response": []
+        },
+        {
+          "name": "Join Group with Class Code (Student)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/join",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "join"
+              ]
+            },
+            "description": "Authenticated (Student). Rate limit: 15 requests per 15 min.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"class_code\": \"CLS-1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Group Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}"
+              ]
+            },
+            "description": "Authenticated (Teacher or enrolled students)."
+          },
+          "response": []
+        },
+        {
+          "name": "Add Student Directly to Group (Teacher)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "students"
+              ]
+            },
+            "description": "Authenticated (Teacher only). Accepts student email, student_code, or ID.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_identifier\": \"omar.student@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove Student from Group (Teacher)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/students/{{studentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "students",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Authenticated (Teacher only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Add Lesson to Group (Teacher)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/lessons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "lessons"
+              ]
+            },
+            "description": "Authenticated (Teacher only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"For Loops Basics\",\n  \"topic\": \"Python for loops and range()\",\n  \"duration_minutes\": 15,\n  \"programming_language\": \"Python\",\n  \"lesson_id\": \"{{lessonId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add Task to Group (Teacher)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "tasks"
+              ]
+            },
+            "description": "Authenticated (Teacher only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Complete Loops Practice\",\n  \"description\": \"Finish all 3 checkpoints in the For Loops lesson.\",\n  \"due_date\": \"2026-12-15T23:59:59.000Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Group Chat Messages",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "messages"
+              ]
+            },
+            "description": "Authenticated (Teacher or enrolled students)."
+          },
+          "response": []
+        },
+        {
+          "name": "Send Group Chat Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teacher-groups/{{groupId}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teacher-groups",
+                "{{groupId}}",
+                "messages"
+              ]
+            },
+            "description": "Authenticated (Teacher or enrolled students).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Welcome to class everyone!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11. Courses & Modules",
+      "description": "Course catalog, enrollment, completion, and course modules.",
+      "item": [
+        {
+          "name": "List All Courses",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses"
+              ]
+            },
+            "description": "Optional auth."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Course By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}"
+              ]
+            },
+            "description": "Optional auth."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Course",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/courses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses"
+              ]
+            },
+            "description": "Creates a new course.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Python Foundations\",\n  \"description\": \"Learn variables, loops, and functions from scratch.\",\n  \"subject\": \"Computer Science\",\n  \"grade_level\": \"Grade 8\",\n  \"curriculum\": \"General\",\n  \"language\": \"en\",\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Course",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\",\n  \"description\": \"Updated course description\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Course",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Enroll in Course",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}/enroll",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}",
+                "enroll"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "Check Course Enrollment Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}/enrollment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}",
+                "enrollment"
+              ]
+            },
+            "description": "Authenticated. Returns `{ success: true, is_enrolled: boolean }`."
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Course (Trigger Achievement)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/courses/{{courseId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "courses",
+                "{{courseId}}",
+                "complete"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Modules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/modules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get Module By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/modules/{{moduleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules",
+                "{{moduleId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Module",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/modules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{courseId}}\",\n  \"title\": \"Control Flow\",\n  \"description\": \"Conditionals and loops\",\n  \"order\": 1,\n  \"learning_objectives\": [\n    \"Understand if/else\",\n    \"Write for loops\"\n  ],\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Module",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/modules/{{moduleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules",
+                "{{moduleId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Module Title\",\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Module",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/modules/{{moduleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "modules",
+                "{{moduleId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12. Lessons & AI Lesson Generation",
+      "description": "Interactive whiteboard lessons, student progress, and asynchronous AI lesson generation jobs.",
+      "item": [
+        {
+          "name": "Get My Lessons",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lessons/my-lessons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons",
+                "my-lessons"
+              ]
+            },
+            "description": "Optional auth. Returns lessons personalized/assigned for the current user."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Lessons (Summary Mode)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lessons?summary=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons"
+              ],
+              "query": [
+                {
+                  "key": "summary",
+                  "value": "true",
+                  "description": "Set true for fast list screens without heavy whiteboard scenes",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Use `?summary=true` on mobile list screens to omit large whiteboard scene payloads."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Lesson By ID (Full Player Data)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lessons/{{lessonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons",
+                "{{lessonId}}"
+              ]
+            },
+            "description": "Returns full lesson with modular blocks, whiteboard scenes, and diagnostic checkpoints."
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Lesson",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lessons/{{lessonId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons",
+                "{{lessonId}}",
+                "complete"
+              ]
+            },
+            "description": "Authenticated. Marks lesson complete and updates streaks/achievements.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"time_spent_seconds\": 420,\n  \"score\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Lesson",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lessons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{courseId}}\",\n  \"module_id\": \"{{moduleId}}\",\n  \"title\": \"Introduction to Variables\",\n  \"topic\": \"Variables in Python\",\n  \"programming_language\": \"Python\",\n  \"grade_level\": \"Grade 8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Lesson",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lessons/{{lessonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons",
+                "{{lessonId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Lesson Title\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Lesson",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lessons/{{lessonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lessons",
+                "{{lessonId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Start AI Lesson Generation Job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/lesson-generations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lesson-generations"
+              ]
+            },
+            "description": "Rate limit: 5/hour. Starts an async generation job and returns `job_id` for polling.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Binary Search Algorithm\",\n  \"programming_language\": \"Python\",\n  \"grade_level\": \"Grade 9\",\n  \"target_duration_minutes\": 15,\n  \"desired_depth\": \"comprehensive\",\n  \"objectives\": [\n    \"Understand divide and conquer\",\n    \"Trace binary search on a sorted array\"\n  ],\n  \"special_instructions\": \"Include a step-by-step whiteboard trace\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Poll Generation Job by Job ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lesson-generations/job/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lesson-generations",
+                "job",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Poll this endpoint for `status` (`pending` | `processing` | `completed` | `failed`), `progress_percent` (0.0-1.0), `current_step`, and `lesson_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Generation Jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lesson-generations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lesson-generations"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get Generation Job by Mongo ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lesson-generations/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "lesson-generations",
+                "{{jobId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13. Assessments & Quizzes",
+      "description": "Graded assessments and quick quizzes. Note the answer format differences!",
+      "item": [
+        {
+          "name": "List Assessments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assessments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assessments"
+              ]
+            },
+            "description": "Optional auth. Students see sanitized questions (without `correct_answer`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Assessment By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assessments/{{assessmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assessments",
+                "{{assessmentId}}"
+              ]
+            },
+            "description": "Optional auth. Use each question `_id` as the key when submitting answers."
+          },
+          "response": []
+        },
+        {
+          "name": "Submit Assessment Answers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/assessments/{{assessmentId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assessments",
+                "{{assessmentId}}",
+                "submit"
+              ]
+            },
+            "description": "Authenticated. `answers` MUST be an object keyed by question `_id` with **string** values.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": {\n    \"<question_id_1>\": \"Option A\",\n    \"<question_id_2>\": \"42\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Assessment Result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assessments/{{assessmentId}}/my-result",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assessments",
+                "{{assessmentId}}",
+                "my-result"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Assessment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/assessments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assessments"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{courseId}}\",\n  \"module_id\": \"{{moduleId}}\",\n  \"title\": \"Python Basics Assessment\",\n  \"description\": \"Covers variables and loops\",\n  \"passing_score\": 60,\n  \"status\": \"published\",\n  \"questions\": [\n    {\n      \"question_text\": \"What does len([1, 2, 3]) return?\",\n      \"question_type\": \"mcq\",\n      \"options\": [\n        \"2\",\n        \"3\",\n        \"4\",\n        \"Error\"\n      ],\n      \"correct_answer\": \"3\",\n      \"points\": 10,\n      \"explanation\": \"The list has 3 elements.\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Quizzes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/quizzes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "quizzes"
+              ]
+            },
+            "description": "Optional auth."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Quiz By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/quizzes/{{quizId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "quizzes",
+                "{{quizId}}"
+              ]
+            },
+            "description": "Optional auth."
+          },
+          "response": []
+        },
+        {
+          "name": "Record Quiz Attempt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/quizzes/{{quizId}}/attempt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "quizzes",
+                "{{quizId}}",
+                "attempt"
+              ]
+            },
+            "description": "Authenticated. `answers` MUST be an object keyed by question `_id` with **integer option index** (0-based) values.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": {\n    \"<question_id_1>\": 1\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Quiz Attempt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/quizzes/{{quizId}}/my-attempt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "quizzes",
+                "{{quizId}}",
+                "my-attempt"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Quiz",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/quizzes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "quizzes"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{courseId}}\",\n  \"lesson_id\": \"{{lessonId}}\",\n  \"title\": \"Quick Loops Check\",\n  \"description\": \"3-minute check\",\n  \"status\": \"published\",\n  \"questions\": [\n    {\n      \"question\": \"Which keyword starts a loop in Python?\",\n      \"options\": [\n        \"loop\",\n        \"for\",\n        \"repeat\",\n        \"iterate\"\n      ],\n      \"correct_option_index\": 1,\n      \"explanation\": \"`for` is used to iterate over a sequence.\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14. Achievements",
+      "description": "Student badges, unlocked & locked progress, and completion triggers.",
+      "item": [
+        {
+          "name": "Get My Achievements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/achievements/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "achievements",
+                "me"
+              ]
+            },
+            "description": "Authenticated. Returns `{ unlocked: [...], available: [...] }` with course progress percentages."
+          },
+          "response": []
+        },
+        {
+          "name": "Trigger Course Completion Achievement",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/achievements/courses/{{courseId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "achievements",
+                "courses",
+                "{{courseId}}",
+                "complete"
+              ]
+            },
+            "description": "Authenticated."
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Lesson (Achievements)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/achievements/lessons/{{lessonId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "achievements",
+                "lessons",
+                "{{lessonId}}",
+                "complete"
+              ]
+            },
+            "description": "Authenticated.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"time_spent_seconds\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List All Achievements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/achievements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "achievements"
+              ]
+            },
+            "description": "Optional auth. If authenticated, returns user achievements."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Achievement By ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/achievements/{{achievementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "achievements",
+                "{{achievementId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

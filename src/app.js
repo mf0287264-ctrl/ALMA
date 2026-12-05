@@ -22,6 +22,12 @@ import achievementsRoutes from "./Module/Achievements/Achievements.routes.js";
 import postsRoutes from "./Module/Posts/Posts.routes.js";
 import messagesRoutes from "./Module/Messages/Messages.routes.js";
 import groupsRoutes from "./Module/TeacherGroups/TeacherGroups.routes.js";
+import curriculumRoutes from "./Module/Curriculum/Curriculum.routes.js";
+import jobsRoutes from "./Module/Jobs/Jobs.routes.js";
+import runtimeRoutes from "./Module/Runtime/Runtime.routes.js";
+import practiceRoutes from "./Module/Practice/Practice.routes.js";
+import audioRoutes from "./Module/Audio/Audio.routes.js";
+import { aiJsonRequest, isAiBackendConfigured } from "./Utils/aiClient.js";
 
 export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
   validateSecurityConfig();
@@ -134,6 +140,11 @@ export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
     modules: modulesRoutes,
     lessons: lessonsRoutes,
     "lesson-generations": generationRoutes,
+    jobs: jobsRoutes,
+    curriculum: curriculumRoutes,
+    runtime: runtimeRoutes,
+    practice: practiceRoutes,
+    audio: audioRoutes,
     assessments: assessmentsRoutes,
     quizzes: quizzesRoutes,
     achievements: achievementsRoutes,
@@ -143,7 +154,21 @@ export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
   };
   for (const [prefix, router] of Object.entries(routes))
     app.use(`/api/v1/${prefix}`, router);
-  app.get("/api/v1/health", (req, res) => res.json({ status: "healthy" }));
+  app.get("/api/v1/health", async (req, res) => {
+    const checkAi = req.query.check_ai === "1" || req.query.check_ai === "true";
+    if (!checkAi || !isAiBackendConfigured()) {
+      return res.json({ status: "healthy" });
+    }
+    try {
+      const aiHealth = await aiJsonRequest("/api/v1/health", { timeoutMs: 8000 });
+      return res.json({ status: "healthy", ai_backend: aiHealth });
+    } catch (error) {
+      return res.json({
+        status: "healthy",
+        ai_backend: { status: "unreachable", error: error.message },
+      });
+    }
+  });
   app.use((req, res) => res.status(404).json({ error: "Resource not found." }));
   app.use(errorHandler);
   return app;

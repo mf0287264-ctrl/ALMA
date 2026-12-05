@@ -49,6 +49,9 @@ interface PostItem {
   is_liked?: boolean;
   is_bookmarked?: boolean;
   author_id: string;
+  author_name?: string;
+  author_role?: "student" | "teacher" | "parent" | "admin";
+  author_image?: string | null;
   author?: PostAuthor;
   created_at: string;
   comments?: Array<{
@@ -83,6 +86,7 @@ export default function ParentFeedsPage() {
   const [openCommentPostId, setOpenCommentPostId] = useState<string | null>(null);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
 
   // Fetch feeds from backend
   const fetchPosts = useCallback(async () => {
@@ -294,10 +298,14 @@ export default function ParentFeedsPage() {
           ) : (
             displayedPosts.map((post) => {
               const authorName =
+                post.author_name ||
                 post.author?.name ||
                 `${post.author?.first_name || ""} ${post.author?.last_name || ""}`.trim() ||
                 "Academy Member";
-              const authorRole = post.author?.role || "student";
+              const authorRole = post.author_role || post.author?.role || "student";
+              const authorAvatarUrl = getProfileImageUrl(
+                post.author_image || post.author?.profile_image
+              );
               const initials = authorName
                 .split(" ")
                 .map((n) => n[0])
@@ -314,10 +322,13 @@ export default function ParentFeedsPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full overflow-hidden bg-[#ffa11f]/20 text-[#ffa11f] font-black text-sm flex items-center justify-center border border-[#ffa11f]/30 shrink-0">
-                        {post.author?.profile_image ? (
+                        {authorAvatarUrl && !failedAvatars[post._id] ? (
                           <img
-                            src={getProfileImageUrl(post.author.profile_image)}
+                            src={authorAvatarUrl}
                             alt={authorName}
+                            onError={() =>
+                              setFailedAvatars((prev) => ({ ...prev, [post._id]: true }))
+                            }
                             className="w-full h-full object-cover"
                           />
                         ) : (

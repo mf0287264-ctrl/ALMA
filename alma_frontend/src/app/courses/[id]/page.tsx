@@ -38,6 +38,7 @@ interface CourseDetail {
   curriculum?: string;
   language?: string;
   modules?: ModuleData[];
+  lessons?: LessonData[];
   is_enrolled?: boolean;
 }
 
@@ -103,7 +104,7 @@ function CourseDetailContent({
     if (!course) return;
     try {
       setClaiming(true);
-      const res = await api.post(`/courses/${course._id}/complete`, { force: true });
+      const res = await api.post(`/courses/${course._id}/complete`, {});
       if (res.data?.success && res.data?.data) {
         if (res.data.data.awarded) {
           toast.success(res.data.data.message || `You earned the achievement for ${course.title}!`, {
@@ -123,11 +124,15 @@ function CourseDetailContent({
   };
 
   const modules = course?.modules || [];
-  const totalLessons = modules.reduce((sum, m) => sum + (m.lessons?.length || 0), 0);
+  const directLessons = course?.lessons || [];
+  const totalLessons =
+    modules.reduce((sum, m) => sum + (m.lessons?.length || 0), 0) +
+    directLessons.length;
   const allObjectives = Array.from(
     new Set(modules.flatMap((m) => m.learning_objectives || []))
   );
-  const firstLesson = modules.flatMap((m) => m.lessons || [])[0];
+  const firstLesson =
+    modules.flatMap((m) => m.lessons || [])[0] || directLessons[0];
 
   return (
     <div className="w-full min-h-screen flex bg-[#fff8ec]">
@@ -237,12 +242,13 @@ function CourseDetailContent({
                 <div className="space-y-4">
                   <h2 className="text-lg font-extrabold text-[#10292e]">Modules &amp; Lessons</h2>
 
-                  {modules.length === 0 ? (
+                  {modules.length === 0 && directLessons.length === 0 ? (
                     <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] text-center text-xs text-[#8a999b]">
-                      No modules created for this course yet.
+                      No published lessons in this course yet.
                     </div>
                   ) : (
-                    modules.map((m, idx) => (
+                    <>
+                    {modules.map((m, idx) => (
                       <div
                         key={m._id || idx}
                         className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs"
@@ -300,7 +306,51 @@ function CourseDetailContent({
                           <p className="text-xs text-[#8a999b] italic pt-2">No lessons in this module yet.</p>
                         )}
                       </div>
-                    ))
+                    ))}
+                    {directLessons.length > 0 && (
+                      <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs">
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="font-extrabold text-base text-[#10292e]">
+                            Course Lessons
+                          </h3>
+                          <span className="bg-[#e6f5f2] text-[#118a80] text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                            Published
+                          </span>
+                        </div>
+                        <div className="space-y-2.5 pt-2 border-t border-[#f0f0eb]">
+                          {directLessons.map((lesson, lIdx) => (
+                            <div
+                              key={lesson._id || lIdx}
+                              className="flex items-center justify-between p-3 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb] text-xs sm:text-sm text-[#10292e]"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Circle className="w-3 h-3 text-[#118a80] fill-[#118a80]/20" />
+                                <span className="font-semibold">{lesson.topic}</span>
+                              </div>
+                              <div className="flex items-center gap-3 text-xs text-[#8a999b]">
+                                <span className="flex items-center gap-1 font-mono text-[11px]">
+                                  <Clock className="w-3 h-3" />
+                                  {lesson.target_duration_minutes || 15}m
+                                </span>
+                                {course.is_enrolled ? (
+                                  <Link
+                                    href={`/my-lessons/player?lessonId=${lesson._id}&courseId=${course._id}`}
+                                    className="px-3.5 py-1 bg-white border border-[#10292e] text-[#10292e] hover:bg-[#10292e] hover:text-white rounded-full font-bold text-[11px] transition-colors"
+                                  >
+                                    Start
+                                  </Link>
+                                ) : (
+                                  <span className="px-3 py-1 bg-[#f0f2f1] text-[#8a999b] rounded-full font-semibold text-[11px] flex items-center gap-1">
+                                    <Lock className="w-3 h-3" /> Enroll to start
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    </>
                   )}
                 </div>
               </div>

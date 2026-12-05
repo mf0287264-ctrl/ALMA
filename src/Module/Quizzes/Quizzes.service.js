@@ -82,6 +82,7 @@ class QuizzesService {
 
     const attempt = await quizzesRepository.saveAttempt({
       ...gradeQuiz(quiz, data.answers),
+      quiz_title: quiz.title,
       student_id: studentId,
       quiz_id: quiz._id,
       course_id: quiz.course_id,

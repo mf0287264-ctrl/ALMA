@@ -1,6 +1,7 @@
 import { escapeSearch } from '../../Security/input.js';
 import { canReadPost, postVisibilityFilter } from '../../Security/postPrivacy.js';
 import { ObjectId } from 'mongodb';
+import { db } from '../../DB/db.connection.js';
 import postsRepository from './Posts.repository.js';
 import studentsRepository from '../Students/Students.repository.js';
 
@@ -11,12 +12,66 @@ const ROLE_MODEL_MAP = {
   admin: 'Admin'
 };
 
+const ROLE_COLLECTION_MAP = {
+  student: 'students',
+  teacher: 'teachers',
+  parent: 'parents',
+  admin: 'admins'
+};
+
 class PostsService {
   _getAuthorName(user) {
     if (user.first_name || user.last_name) {
       return `${user.first_name || ''} ${user.last_name || ''}`.trim();
     }
     return user.name || 'Anonymous User';
+  }
+
+  async _hydrateAuthorImages(posts) {
+    if (!Array.isArray(posts) || posts.length === 0 || !db) return posts;
+
+    const idsByCollection = new Map();
+    for (const post of posts) {
+      if (!post?.author_id) continue;
+      const collectionName = ROLE_COLLECTION_MAP[post.author_role] || 'students';
+      if (!idsByCollection.has(collectionName)) {
+        idsByCollection.set(collectionName, new Map());
+      }
+      const idStr = post.author_id.toString();
+      if (!idsByCollection.get(collectionName).has(idStr) && ObjectId.isValid(idStr)) {
+        idsByCollection.get(collectionName).set(idStr, new ObjectId(idStr));
+      }
+    }
+
+    const imageByAuthorKey = new Map();
+    await Promise.all(
+      Array.from(idsByCollection.entries()).map(async ([collectionName, idMap]) => {
+        const objectIds = Array.from(idMap.values());
+        if (objectIds.length === 0) return;
+        const users = await db
+          .collection(collectionName)
+          .find(
+            { _id: { $in: objectIds } },
+            { projection: { profile_image: 1, profileImage: 1 } }
+          )
+          .toArray();
+        for (const u of users) {
+          const img = u.profile_image || u.profileImage || null;
+          imageByAuthorKey.set(`${collectionName}:${u._id.toString()}`, img);
+        }
+      })
+    );
+
+    return posts.map((post) => {
+      if (!post?.author_id) return post;
+      const collectionName = ROLE_COLLECTION_MAP[post.author_role] || 'students';
+      const key = `${collectionName}:${post.author_id.toString()}`;
+      if (!imageByAuthorKey.has(key)) return post;
+      return {
+        ...post,
+        author_image: imageByAuthorKey.get(key) || post.author_image || null
+      };
+    });
   }
 
   _annotatePost(post, currentUser) {
@@ -49,7 +104,7 @@ class PostsService {
     const authorRole = currentUser.role || 'student';
     const authorModel = ROLE_MODEL_MAP[authorRole] || 'Student';
     const authorName = this._getAuthorName(currentUser);
-    const authorImage = currentUser.profile_image || null;
+    const authorImage = currentUser.profile_image || currentUser.profileImage || null;
 
     const postPayload = {
       content: data.content,
@@ -104,7 +159,8 @@ class PostsService {
       sort: { created_at: -1 }
     });
 
-    const annotatedPosts = posts.map((p) => this._annotatePost(p, currentUser));
+    const hydratedPosts = await this._hydrateAuthorImages(posts);
+    const annotatedPosts = hydratedPosts.map((p) => this._annotatePost(p, currentUser));
 
     return {
       posts: annotatedPosts,
@@ -162,7 +218,8 @@ class PostsService {
       sort: { created_at: -1 }
     });
 
-    const annotatedPosts = posts.map((p) => this._annotatePost(p, currentUser));
+    const hydratedPosts = await this._hydrateAuthorImages(posts);
+    const annotatedPosts = hydratedPosts.map((p) => this._annotatePost(p, currentUser));
 
     return {
       posts: annotatedPosts,
@@ -186,7 +243,8 @@ class PostsService {
       throw error;
     }
 
-    return this._annotatePost(post, currentUser);
+    const [hydratedPost] = await this._hydrateAuthorImages([post]);
+    return this._annotatePost(hydratedPost, currentUser);
   }
 
   async getPostLikes(postId) {
@@ -382,7 +440,7 @@ class PostsService {
     const authorRole = currentUser.role || 'student';
     const authorModel = ROLE_MODEL_MAP[authorRole] || 'Student';
     const authorName = this._getAuthorName(currentUser);
-    const authorImage = currentUser.profile_image || null;
+    const authorImage = currentUser.profile_image || currentUser.profileImage || null;
 
     const sharedPostPayload = {
       content: shareData.content || `Shared post from ${originalPost.author_name}`,

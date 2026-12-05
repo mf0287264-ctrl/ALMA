@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
 import { useAuth, getProfileImageUrl, type User } from "@/app/_Context/AuthContext";
+import api from "@/services/api";
 import { toast } from "sonner";
 import { Award, Flame, Trophy, CheckCircle2, ArrowRight, ShieldCheck, KeyRound, Camera, Loader2, Trash2 } from "lucide-react";
 
@@ -55,6 +56,39 @@ function ProfileForm({ user }: { user: User }) {
   const currentStreak = user?.current_streak ?? 0;
   const longestStreak = user?.longest_streak ?? 0;
   const lessonsCompleted = user?.lessons_completed ?? 0;
+  const strugglingConcepts = Array.isArray(user?.struggling_concepts) ? user.struggling_concepts : [];
+
+  const [workspaceData, setWorkspaceData] = useState<{
+    xp: number;
+    courses: { course_id: string; course_title: string; completed_lessons: number; total_lessons: number; progress_percent: number; is_unlocked: boolean }[];
+    unlocked: { _id?: string; title?: string; course_title?: string; badge_title?: string; earned_at?: string; course_id?: string }[];
+  }>({ xp: 0, courses: [], unlocked: [] });
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([
+      api.get("/students/dashboard-summary"),
+      api.get("/achievements"),
+    ]).then(([dashRes, achRes]) => {
+      if (!active) return;
+      const dash = dashRes.status === "fulfilled" ? dashRes.value.data?.data : null;
+      const ach = achRes.status === "fulfilled" ? achRes.value.data?.data : null;
+      setWorkspaceData({
+        xp: dash?.stats?.xp ?? 0,
+        courses: Array.isArray(ach?.courses_progress) ? ach.courses_progress : [],
+        unlocked: Array.isArray(ach?.unlocked) ? ach.unlocked : [],
+      });
+    });
+    return () => { active = false; };
+  }, []);
+
+  const totalXp = workspaceData.xp;
+  const currentLevel = Math.floor(totalXp / 300) + 1;
+  const xpInLevel = totalXp % 300;
+  const xpToNext = 300 - xpInLevel;
+  const levelProgressPct = Math.round((xpInLevel / 300) * 100);
+  const completedCourses = workspaceData.courses.filter((c) => c.progress_percent >= 100 || c.is_unlocked);
+  const activeCourses = workspaceData.courses.filter((c) => c.progress_percent < 100 && !c.is_unlocked);
 
   const initials =
     fullName
@@ -196,19 +230,10 @@ function ProfileForm({ user }: { user: User }) {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setActiveTab("workspace")}
-                  className="px-5 py-2 rounded-full border border-[#10292e] text-[#10292e] hover:bg-[#10292e] hover:text-white text-xs font-bold transition-colors"
+                  className="px-5 py-2 rounded-full border border-[#10292e] text-[#10292e] hover:bg-[#10292e] hover:text-white text-xs font-bold transition-colors cursor-pointer"
                 >
                   View Workspace &rarr;
                 </button>
-                <div className="hidden sm:flex items-center gap-2 text-xs font-mono ml-2">
-                  <span className="text-[#8a999b]">Sample data</span>
-                  <span className="bg-[#e6f5f2] text-[#118a80] px-2.5 py-0.5 rounded-full font-semibold">
-                    Existing
-                  </span>
-                  <span className="border border-dashed border-[#f25c78] text-[#f25c78] bg-[#fff0f3] px-2.5 py-0.5 rounded-full font-semibold">
-                    Proposed
-                  </span>
-                </div>
               </div>
             ) : (
               <button
@@ -441,11 +466,8 @@ function ProfileForm({ user }: { user: User }) {
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-[#8a999b] flex items-center gap-1.5">
-                    <span>XP, level and rank are shown in the mobile prototype but have no field yet.</span>
-                    <span className="border border-dashed border-[#f25c78] text-[#f25c78] bg-[#fff0f3] text-[9px] px-1.5 py-0.2 rounded-full font-semibold">
-                      Proposed
-                    </span>
+                  <p className="text-[11px] text-[#8a999b]">
+                    Total XP: <strong className="text-[#10292e]">{totalXp.toLocaleString()} XP</strong> · Level {currentLevel}
                   </p>
                 </div>
 
@@ -455,45 +477,44 @@ function ProfileForm({ user }: { user: User }) {
                     <h3 className="font-extrabold text-base text-[#10292e]">
                       Concepts I struggle with
                     </h3>
-                    <span className="bg-[#e6f5f2] text-[#118a80] text-[10px] px-2 py-0.5 rounded-full font-semibold">
-                      Existing
-                    </span>
                   </div>
 
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#f0f0eb] text-[#8a999b]">
-                          <th className="pb-2 font-semibold">Concept</th>
-                          <th className="pb-2 font-semibold text-center">Tested</th>
-                          <th className="pb-2 font-semibold text-center">Wrong</th>
-                          <th className="pb-2 font-semibold">Last misconception</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#f0f0eb]">
-                        <tr>
-                          <td className="py-3 font-bold text-[#10292e]">
-                            Zero-Based Indexing
-                          </td>
-                          <td className="py-3 text-center text-[#607274]">25</td>
-                          <td className="py-3 text-center text-[#f25c78] font-bold">13</td>
-                          <td className="py-3 text-[#8a999b]">
-                            Thinks range() starts at 1
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-3 font-bold text-[#10292e]">
-                            Loop stop condition
-                          </td>
-                          <td className="py-3 text-center text-[#607274]">24</td>
-                          <td className="py-3 text-center text-[#f25c78] font-bold">9</td>
-                          <td className="py-3 text-[#8a999b]">
-                            Forgets the exit condition
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+                  {strugglingConcepts.length === 0 ? (
+                    <p className="text-xs text-[#8a999b] py-4">
+                      No struggling concepts recorded yet. Keep completing lesson checkpoints!
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#f0f0eb] text-[#8a999b]">
+                            <th className="pb-2 font-semibold">Concept</th>
+                            <th className="pb-2 font-semibold text-center">Tested</th>
+                            <th className="pb-2 font-semibold text-center">Wrong</th>
+                            <th className="pb-2 font-semibold">Last misconception</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f0f0eb]">
+                          {strugglingConcepts.map((c, idx) => (
+                            <tr key={c.concept_id || c.concept_label || idx}>
+                              <td className="py-3 font-bold text-[#10292e]">
+                                {c.concept_label || c.concept_id || "Concept"}
+                              </td>
+                              <td className="py-3 text-center text-[#607274]">
+                                {c.times_tested ?? 0}
+                              </td>
+                              <td className="py-3 text-center text-[#f25c78] font-bold">
+                                {c.times_wrong ?? 0}
+                              </td>
+                              <td className="py-3 text-[#8a999b]">
+                                {c.last_diagnosed_misconception || "Review checkpoint notes"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -673,49 +694,46 @@ function ProfileForm({ user }: { user: User }) {
                 <p className="text-xs text-[#8a999b]">Your active courses</p>
               </div>
 
-              <div className="space-y-4 pt-2">
-                <div>
-                  <div className="flex items-center justify-between text-xs font-bold text-[#10292e] mb-1.5">
-                    <span>Intro to Python</span>
-                    <span className="text-[#8a999b] font-normal">4 / 6 modules</span>
-                  </div>
-                  <div className="w-full bg-[#f1f3f2] h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-[#118a80] h-full w-2/3 rounded-full" />
-                  </div>
+              {activeCourses.length === 0 ? (
+                <p className="text-xs text-[#8a999b] py-2">
+                  No courses in progress right now.{" "}
+                  <Link href="/courses" className="font-bold text-[#118a80] hover:underline">
+                    Browse courses &rarr;
+                  </Link>
+                </p>
+              ) : (
+                <div className="space-y-4 pt-2">
+                  {activeCourses.map((course) => (
+                    <div key={course.course_id}>
+                      <div className="flex items-center justify-between text-xs font-bold text-[#10292e] mb-1.5">
+                        <span>{course.course_title}</span>
+                        <span className="text-[#8a999b] font-normal">
+                          {course.completed_lessons} / {course.total_lessons} lessons
+                        </span>
+                      </div>
+                      <div className="w-full bg-[#f1f3f2] h-2.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-[#118a80] h-full rounded-full transition-all"
+                          style={{ width: `${Math.min(100, course.progress_percent)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <div>
-                  <div className="flex items-center justify-between text-xs font-bold text-[#10292e] mb-1.5">
-                    <span>Data Basics</span>
-                    <span className="text-[#8a999b] font-normal">1 / 4 modules</span>
-                  </div>
-                  <div className="w-full bg-[#f1f3f2] h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-[#118a80] h-full w-1/4 rounded-full" />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between text-xs font-bold text-[#10292e] mb-1.5">
-                    <span>Algorithms Lab</span>
-                    <span className="text-[#8a999b] font-normal">2 / 5 modules</span>
-                  </div>
-                  <div className="w-full bg-[#f1f3f2] h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-[#118a80] h-full w-2/5 rounded-full" />
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Achievements & Certificates */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Achievements */}
               <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="font-black text-base text-[#10292e]">
                       Achievements
                     </h3>
-                    <p className="text-xs text-[#8a999b]">3 badges earned</p>
+                    <p className="text-xs text-[#8a999b]">
+                      {workspaceData.unlocked.length} {workspaceData.unlocked.length === 1 ? "badge" : "badges"} earned
+                    </p>
                   </div>
                   <Link
                     href="/achievements"
@@ -725,139 +743,103 @@ function ProfileForm({ user }: { user: User }) {
                   </Link>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-2xl bg-[#fff8ec] border border-[#fae2b8] text-center">
-                    <div className="flex justify-center mb-1 text-[#ffa11f]">
-                      <Flame className="w-5 h-5 fill-current" />
-                    </div>
-                    <div className="font-extrabold text-xs text-[#10292e]">
-                      7-day streak
-                    </div>
-                    <div className="text-[10px] text-[#8a999b]">Oct 28</div>
-                  </div>
-
-                  <div className="p-3.5 rounded-2xl bg-[#fff8ec] border border-[#fae2b8] text-center">
-                    <div className="flex justify-center mb-1 text-[#ffa11f]">
-                      <Award className="w-5 h-5 fill-current" />
-                    </div>
-                    <div className="font-extrabold text-xs text-[#10292e]">
-                      First lesson
-                    </div>
-                    <div className="text-[10px] text-[#8a999b]">Oct 12</div>
-                  </div>
-
-                  <div className="p-3.5 rounded-2xl bg-[#fff8ec] border border-[#fae2b8] text-center">
-                    <div className="flex justify-center mb-1 text-[#ffa11f]">
-                      <Trophy className="w-5 h-5 fill-current" />
-                    </div>
-                    <div className="font-extrabold text-xs text-[#10292e]">
-                      Quiz master
-                    </div>
-                    <div className="text-[10px] text-[#8a999b]">Oct 20</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Certificates */}
-              <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs flex flex-col justify-between">
-                <div>
-                  <h3 className="font-black text-base text-[#10292e]">
-                    Certificates
-                  </h3>
-                  <p className="text-xs text-[#8a999b]">
-                    A record of what you&apos;ve mastered
+                {workspaceData.unlocked.length === 0 ? (
+                  <p className="text-xs text-[#8a999b] py-4">
+                    Complete a course to earn your first mastery badge.
                   </p>
-
-                  <div className="mt-4 p-4 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb] flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <ShieldCheck className="w-6 h-6 text-[#118a80]" />
-                      <div>
-                        <div className="font-bold text-sm text-[#10292e]">
-                          Logic &amp; Puzzles
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {workspaceData.unlocked.slice(0, 6).map((badge, idx) => (
+                      <div
+                        key={badge._id || idx}
+                        className="p-3.5 rounded-2xl bg-[#fff8ec] border border-[#fae2b8] text-center"
+                      >
+                        <div className="flex justify-center mb-1 text-[#ffa11f]">
+                          <Award className="w-5 h-5 fill-current" />
                         </div>
-                        <div className="text-xs text-[#8a999b]">
-                          Course completed · Nov 2
+                        <div className="font-extrabold text-xs text-[#10292e] truncate">
+                          {badge.badge_title || badge.title || badge.course_title || "Mastery Badge"}
+                        </div>
+                        <div className="text-[10px] text-[#8a999b]">
+                          {badge.earned_at ? new Date(badge.earned_at).toLocaleDateString() : "Earned"}
                         </div>
                       </div>
-                    </div>
-
-                    <button
-                      onClick={() => toast.info("Certificate view modal opened")}
-                      className="px-4 py-1.5 rounded-full border border-[#10292e] text-[#10292e] text-xs font-bold hover:bg-[#10292e] hover:text-white transition-colors"
-                    >
-                      View awards
-                    </button>
+                    ))}
                   </div>
-                </div>
-
-                <div className="text-[11px] text-[#8a999b] mt-4">
-                  1 certificate earned
-                </div>
+                )}
               </div>
-            </div>
 
-            {/* Completed courses & Milestone */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Completed courses */}
               <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs flex flex-col justify-between">
                 <div>
                   <h3 className="font-black text-base text-[#10292e]">
                     Completed courses
                   </h3>
+                  <p className="text-xs text-[#8a999b]">
+                    A record of what you&apos;ve mastered
+                  </p>
 
-                  <div className="mt-4">
-                    <div className="font-bold text-sm text-[#10292e]">
-                      Logic &amp; Puzzles
+                  {completedCourses.length === 0 ? (
+                    <p className="text-xs text-[#8a999b] mt-4">
+                      Finish all lessons in a course to earn its completion certificate.
+                    </p>
+                  ) : (
+                    <div className="mt-4 space-y-2.5">
+                      {completedCourses.map((c) => (
+                        <div
+                          key={c.course_id}
+                          className="p-4 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb] flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ShieldCheck className="w-6 h-6 text-[#118a80] shrink-0" />
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-[#10292e] truncate">
+                                {c.course_title}
+                              </div>
+                              <div className="text-xs text-[#8a999b]">
+                                {c.completed_lessons}/{c.total_lessons} lessons completed
+                              </div>
+                            </div>
+                          </div>
+                          <Link
+                            href={`/courses/${c.course_id}`}
+                            className="px-3.5 py-1.5 rounded-full border border-[#10292e] text-[#10292e] text-xs font-bold hover:bg-[#10292e] hover:text-white transition-colors shrink-0"
+                          >
+                            Review
+                          </Link>
+                        </div>
+                      ))}
                     </div>
-                    <div className="text-xs text-[#8a999b]">
-                      All modules completed · Review anytime
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                <div className="mt-6 flex items-center justify-between pt-4 border-t border-[#f0f0eb]">
-                  <span className="text-xs font-bold text-[#118a80]">
-                    100% complete
-                  </span>
-                  <Link
-                    href="/courses/logic-puzzles"
-                    className="text-xs font-bold text-[#118a80] hover:underline"
-                  >
-                    Review course &rarr;
-                  </Link>
-                </div>
-              </div>
-
-              {/* Your next milestone */}
-              <div className="bg-[#fff9ea] rounded-3xl p-6 border border-[#fae2b8] shadow-xs flex flex-col justify-between">
-                <div>
-                  <h3 className="font-black text-base text-[#10292e]">
-                    Your next milestone
-                  </h3>
-
-                  <div className="mt-3 flex items-baseline justify-between">
-                    <span className="text-3xl font-black text-[#10292e]">
-                      1,240 XP
-                    </span>
-                    <span className="text-xs font-bold text-[#8a999b]">
-                      Level 5 · 260 XP to Level 6
-                    </span>
-                  </div>
-
-                  <div className="w-full bg-[#f0e4cc] h-2.5 rounded-full overflow-hidden mt-3">
-                    <div className="bg-[#118a80] h-full w-[65%] rounded-full" />
-                  </div>
-                </div>
-
-                <div className="text-xs font-semibold text-[#118a80] mt-4">
-                  Explorer theme unlocked
+                <div className="text-[11px] text-[#8a999b] mt-4">
+                  {completedCourses.length} {completedCourses.length === 1 ? "course" : "courses"} completed
                 </div>
               </div>
             </div>
 
-            <p className="text-[11px] text-[#8a999b] pt-2">
-              Progress &amp; reward examples · Profile information matches your existing account
-            </p>
+            {/* Your next milestone */}
+            <div className="bg-[#fff9ea] rounded-3xl p-6 border border-[#fae2b8] shadow-xs">
+              <h3 className="font-black text-base text-[#10292e]">
+                Your next milestone
+              </h3>
+
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="text-3xl font-black text-[#10292e]">
+                  {totalXp.toLocaleString()} XP
+                </span>
+                <span className="text-xs font-bold text-[#8a999b]">
+                  Level {currentLevel} · {xpToNext} XP to Level {currentLevel + 1}
+                </span>
+              </div>
+
+              <div className="w-full bg-[#f0e4cc] h-2.5 rounded-full overflow-hidden mt-3">
+                <div
+                  className="bg-[#118a80] h-full rounded-full transition-all"
+                  style={{ width: `${levelProgressPct}%` }}
+                />
+              </div>
+            </div>
           </div>
         )}
 

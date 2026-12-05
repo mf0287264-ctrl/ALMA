@@ -27,7 +27,7 @@ export default function MyChildrenPage() {
 
   // Link child form states
   const [studentCode, setStudentCode] = useState("");
-  const [parentPhone, setParentPhone] = useState("+20 100 222 3333");
+  const [parentPhone, setParentPhone] = useState("");
   const [linking, setLinking] = useState(false);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
 
@@ -118,16 +118,6 @@ export default function MyChildrenPage() {
           <p className="text-sm md:text-base text-[#607274] mt-1 font-medium">
             Children linked to your account.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start md:self-auto text-xs font-semibold">
-          <span className="text-[#8a999b]">Sample data</span>
-          <span className="bg-[#e6f5f2] text-[#118a80] px-2.5 py-0.5 rounded-full">
-            Existing
-          </span>
-          <span className="border border-dashed border-[#f25c78] text-[#f25c78] bg-[#fff0f3] px-2.5 py-0.5 rounded-full">
-            Proposed
-          </span>
         </div>
       </div>
 

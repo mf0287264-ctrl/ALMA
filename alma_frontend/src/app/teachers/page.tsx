@@ -615,7 +615,7 @@ export default function TeacherCommunicationPage() {
                                     Assigned {new Date(lesson.created_at).toLocaleDateString()}
                                   </span>
                                   <Link
-                                    href="/my-lessons/player"
+                                    href={`/my-lessons/player?lessonId=${encodeURIComponent(lesson.lesson_id || lesson._id)}`}
                                     className="inline-flex items-center gap-1 bg-[#10292e] hover:bg-[#1b434b] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all shadow-2xs"
                                   >
                                     <span>Start Lesson</span>

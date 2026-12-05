@@ -6,10 +6,6 @@ import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
 import MangoIcon from "@/components/MangoIcon";
 import api from "@/services/api";
-import {
-  PRACTICE_LESSON_SUMMARIES,
-  PRACTICE_COURSE_TITLE,
-} from "@/components/whiteboard/practiceLessons";
 import type { LessonSummary } from "@/types/Lesson.type";
 import { lessonPlayerHref } from "@/utils/toPlayerLesson";
 import { progressStorageKey } from "@/utils/lessonProgress";
@@ -65,10 +61,7 @@ export default function MyLessonsPage() {
         throw new Error("Invalid lesson list");
       setError(null);
       if (data) {
-        const available: LessonItem[] = [
-          ...(data.available_lessons || []),
-          ...PRACTICE_LESSON_SUMMARIES,
-        ];
+        const available: LessonItem[] = [...(data.available_lessons || [])];
         setTeacherLessons(data.teacher_lessons || []);
 
         // Group available lessons by Course and then by Module
@@ -152,23 +145,11 @@ export default function MyLessonsPage() {
     } catch (err) {
       console.error("Failed to load lessons from database:", err);
       setError(
-        "Your course lessons are unavailable right now. You can still explore all five whiteboard practice lessons below.",
+        "We couldn’t load your lessons right now. Please check your connection and try again.",
       );
-      const modulesMap = new Map<string, ModuleGroup>();
-      PRACTICE_LESSON_SUMMARIES.forEach((lesson) => {
-        const title = lesson.module_title || "Whiteboard practice";
-        if (!modulesMap.has(title))
-          modulesMap.set(title, { module_title: title, lessons: [] });
-        modulesMap.get(title)!.lessons.push(lesson);
-      });
-      setCourses([
-        {
-          course_title: PRACTICE_COURSE_TITLE,
-          totalLessons: PRACTICE_LESSON_SUMMARIES.length,
-          modules: [...modulesMap.values()],
-        },
-      ]);
-      setSelectedCourseTitle(PRACTICE_COURSE_TITLE);
+      setCourses([]);
+      setTeacherLessons([]);
+      setSelectedCourseTitle("");
     } finally {
       setLoading(false);
     }
@@ -488,22 +469,6 @@ export default function MyLessonsPage() {
                       {activeCourse?.totalLessons} total lessons
                     </p>
                   </div>
-
-                  {activeCourse?.course_title === PRACTICE_COURSE_TITLE && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-[#d2ede7] bg-[#e6f5f2] px-5 py-4">
-                      <MangoIcon size={36} />
-                      <div>
-                        <p className="text-sm font-extrabold text-[#10292e]">
-                          A little practice, a big step.
-                        </p>
-                        <p className="mt-1 text-xs leading-6 text-[#607274]">
-                          Five ready-to-watch lessons with drawings, narration
-                          and detailed checkpoints. Available whenever you want
-                          to practise.
-                        </p>
-                      </div>
-                    </div>
-                  )}
 
                   {/* Modules Accordion / List */}
                   <label className="flex items-center gap-2.5 rounded-full border border-[#e8eeea] bg-[#fafaf8] px-4 py-3 text-[#8a999b]">
