@@ -19,6 +19,15 @@ async function ensureReady() {
 }
 
 export default async function handler(req, res) {
-  const app = await ensureReady();
-  return app(req, res);
+  try {
+    const app = await ensureReady();
+    return app(req, res);
+  } catch (err) {
+    console.error("Vercel handler error:", err);
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: err?.message || "Serverless function failed to initialize.",
+      });
+    }
+  }
 }
