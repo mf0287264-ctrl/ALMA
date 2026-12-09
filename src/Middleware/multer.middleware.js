@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
@@ -6,7 +7,8 @@ import { fileTypeFromFile } from 'file-type';
 import { BadRequestException } from '../Common/Utils/Errors/exceptions.error.js';
 
 const mimeForExtension = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
-const roots = ['uploads', 'uploaded'].map(folder => path.resolve(folder));
+const uploadBaseDir = process.env.VERCEL ? os.tmpdir() : process.cwd();
+const roots = ['uploads', 'uploaded'].map(folder => path.resolve(uploadBaseDir, folder));
 const contained = filename => roots.some(root => filename.startsWith(`${root}${path.sep}`));
 export function removeUploadedFile(file) {
   if (!file?.path) return;
@@ -31,12 +33,26 @@ export async function verifyFileSignature(file) {
 }
 
 export const multerUpload = ({ desiredPath = 'Profiles', folderName = 'uploads' } = {}) => {
-  const root = path.resolve(folderName);
+  const root = path.resolve(uploadBaseDir, folderName);
   const destination = path.resolve(root, desiredPath);
   if (!roots.includes(root) || !destination.startsWith(`${root}${path.sep}`)) throw new Error('Invalid upload destination.');
-  fs.mkdirSync(destination, { recursive: true });
+  if (!process.env.VERCEL) {
+    fs.mkdirSync(destination, { recursive: true });
+  }
   const upload = multer({
-    storage: multer.diskStorage({ destination, filename(req, file, cb) { cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`); } }),
+    storage: multer.diskStorage({
+      destination(_req, _file, cb) {
+        try {
+          fs.mkdirSync(destination, { recursive: true });
+          cb(null, destination);
+        } catch (err) {
+          cb(err, destination);
+        }
+      },
+      filename(_req, file, cb) {
+        cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
+      },
+    }),
     fileFilter(req, file, cb) {
       const expected = mimeForExtension[path.extname(file.originalname || '').toLowerCase()];
       if (expected && expected === file.mimetype) cb(null, true);
