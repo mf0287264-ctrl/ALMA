@@ -417,8 +417,9 @@ class LessonsService {
         if (err.statusCode !== 404) throw err;
       }
     }
-    const targetVersion = existing.current_version_no || existing.versions?.at(-1)?.version_no || 1;
-    const versions = (existing.versions || []).map((v) =>
+    const latest = (await lessonsRepository.findById(existing._id)) || existing;
+    const targetVersion = latest.current_version_no || latest.versions?.at(-1)?.version_no || 1;
+    const versions = (latest.versions || []).map((v) =>
       v.version_no === targetVersion ? { ...v, state: 'APPROVED' } : v,
     );
     const updated = await lessonsRepository.update(existing._id, {

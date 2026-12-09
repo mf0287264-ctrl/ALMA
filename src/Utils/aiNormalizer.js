@@ -109,6 +109,17 @@ export function normalizeAiLessonToDocument(
       : Number(aiLesson.current_version_no || highestExistingNo || 1);
 
   const state = normalizeLessonState(aiLesson.current_state);
+  const existingSameVersion = existingVersions.find(
+    (v) => v && Number(v.version_no) === versionNo,
+  );
+  const versionSegmentation =
+    aiLesson.segmentation || existingSameVersion?.segmentation || null;
+  const versionSegments =
+    rawSegments.length > 0
+      ? rawSegments
+      : Array.isArray(existingSameVersion?.segments)
+        ? existingSameVersion.segments
+        : [];
   const nextVersion = {
     version_no: versionNo,
     state,
@@ -123,10 +134,17 @@ export function normalizeAiLessonToDocument(
       : [],
     sections: prepared.sections || [],
     conclusion: Array.isArray(content.conclusion) ? content.conclusion : [],
-    segments: rawSegments,
+    segments: versionSegments,
+    segmentation: versionSegmentation,
+    content: Object.keys(content).length
+      ? content
+      : existingSameVersion?.content || null,
     puzzles: Array.isArray(content.puzzles) ? content.puzzles : [],
     exercises: Array.isArray(content.exercises) ? content.exercises : [],
-    validation_report: aiLesson.validation_report || null,
+    validation_report:
+      aiLesson.validation_report ||
+      existingSameVersion?.validation_report ||
+      null,
     teacher_feedback:
       fallbackMeta.teacher_feedback ??
       aiLesson.teacher_feedback ??
