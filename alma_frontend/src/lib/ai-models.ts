@@ -27,13 +27,17 @@ export const AI_PROVIDER_MODELS: Record<AiProvider, readonly string[]> = {
     "nvidia/nemotron-3.5-lightning:free",
     "meta/muse-ember-1.1:free",
   ],
-  groq: ["llama-3.3-70b-versatile"],
+  groq: [
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+  ],
 };
 
 export const AI_PROVIDER_DEFAULTS: Record<AiProvider, string> = {
   gemini: "gemini-2.5-flash-lite",
   openrouter: "google/gemma-4-31b-it:free",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
 };
 
 export function isAiProvider(value: unknown): value is AiProvider {

@@ -245,6 +245,7 @@ class LessonsService {
     if (!isAiBackendConfigured()) {
       throw httpError(503, 'AI lesson generation service is not configured.');
     }
+    const provider = body.provider || 'gemini';
     const payload = {
       spec: {
         ...spec,
@@ -252,8 +253,15 @@ class LessonsService {
         module_id: spec.module_id ?? body.module_id ?? null,
         created_by: spec.created_by ?? body.created_by ?? (user?._id ? String(user._id) : null),
       },
-      provider: body.provider || 'gemini',
-      model: resolveFastApiModel(body.model || process.env.GEMINI_MODEL, body.provider || 'gemini'),
+      provider,
+      model: resolveFastApiModel(
+        body.model !== undefined
+          ? body.model
+          : provider === 'gemini'
+            ? process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite'
+            : null,
+        provider,
+      ),
       course_id: body.course_id ?? spec.course_id ?? null,
       module_id: body.module_id ?? spec.module_id ?? null,
       created_by: body.created_by ?? (user?._id ? String(user._id) : null),
@@ -463,7 +471,14 @@ class LessonsService {
       (typeof body?.teacher_feedback === 'string' && body.teacher_feedback.trim()) ||
       'Improve clarity and examples based on teacher review.';
     const provider = body?.provider || 'gemini';
-    const model = resolveFastApiModel(body?.model || process.env.GEMINI_MODEL, provider);
+    const model = resolveFastApiModel(
+      body?.model !== undefined
+        ? body.model
+        : provider === 'gemini'
+          ? process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite'
+          : null,
+      provider,
+    );
     if (!isAiBackendConfigured()) {
       throw httpError(503, 'AI lesson regeneration service is not configured.');
     }

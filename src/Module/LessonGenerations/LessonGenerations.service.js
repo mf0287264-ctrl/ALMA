@@ -13,7 +13,20 @@ class LessonGenerationsService {
     data = { ...data, whiteboard_generation: { ...structuredClone(WHITEBOARD_GENERATION_DEFAULTS), ...data?.whiteboard_generation } };
     data.programming_language = data.programming_language || 'Python';
     data.grade_level = data.grade_level || 'Grade 8';
-    data.model = data.model || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const provider =
+      typeof data.provider === 'string' && data.provider.trim()
+        ? data.provider.trim().toLowerCase()
+        : 'gemini';
+    if (data.model === null) {
+      data.model = null;
+    } else if (typeof data.model === 'string' && data.model.trim()) {
+      data.model = data.model.trim();
+    } else {
+      data.model =
+        provider === 'gemini'
+          ? process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite'
+          : null;
+    }
     // Credentials are server configuration, never job metadata.
     for (const field of ['api_key', 'gemini_api_key', 'geminiApiKey', 'hf_api_token']) delete data[field];
 
@@ -35,8 +48,8 @@ class LessonGenerationsService {
         course_id: data.course_id || null,
         module_id: data.module_id || null,
         requested_by: data.requested_by || null,
-        provider: data.provider || 'gemini',
-        model: resolveFastApiModel(data.model, data.provider || 'gemini'),
+        provider,
+        model: resolveFastApiModel(data.model, provider),
         test_mode: Boolean(data.test_mode),
         ...(data.max_slides != null ? { max_slides: Number(data.max_slides) } : {}),
         whiteboard_generation: data.whiteboard_generation,

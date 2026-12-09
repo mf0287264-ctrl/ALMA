@@ -7,6 +7,7 @@ import { MemoryStore } from "express-rate-limit";
 import { createApp } from "../src/app.js";
 import { db } from "../src/DB/db.connection.js";
 import { normalizeAiLessonToDocument, normalizeAudioUrl, withClientLessonIds } from "../src/Utils/aiNormalizer.js";
+import { resolveFastApiModel } from "../src/Utils/aiClient.js";
 import lessonGenerationsService from "../src/Module/LessonGenerations/LessonGenerations.service.js";
 import lessonGenerationsRepository from "../src/Module/LessonGenerations/LessonGenerations.repository.js";
 import lessonsService from "../src/Module/Lessons/Lessons.service.js";
@@ -157,7 +158,7 @@ test("lesson generation & polling syncs completed AI lesson to MongoDB", async (
     { fetchImpl: mockFetch },
   );
   assert.equal(created.job_id, "job_ai_1");
-  assert.equal(created.model, "gemini-3.5-flash-lite");
+  assert.equal(created.model, "gemini-2.5-flash-lite");
 
   const polled = await lessonGenerationsService.getGenerationByJobId("job_ai_1", { fetchImpl: mockFetch });
   assert.equal(polled.status, "completed");
@@ -456,4 +457,30 @@ test("runtime personalized segment audio, checkpoint, and complete forward perso
   );
   assert.equal(comp.status, "completed");
   assert.equal(calls[2].body.current_segment_order, 4);
+});
+
+test("resolveFastApiModel preserves supported models, preserves null, and migrates deprecated IDs", () => {
+  assert.equal(resolveFastApiModel("gemini-2.5-flash-lite", "gemini"), "gemini-2.5-flash-lite");
+  assert.equal(resolveFastApiModel("gemini-2.5-flash", "gemini"), "gemini-2.5-flash");
+  assert.equal(resolveFastApiModel("gemini-3.5-flash-lite", "gemini"), "gemini-3.5-flash-lite");
+
+  assert.equal(resolveFastApiModel("openai/gpt-oss-120b", "groq"), "openai/gpt-oss-120b");
+  assert.equal(resolveFastApiModel("qwen/qwen3.8-27b", "groq"), "qwen/qwen3.8-27b");
+  assert.equal(resolveFastApiModel("openai/gpt-oss-20b", "groq"), "openai/gpt-oss-20b");
+
+  assert.equal(resolveFastApiModel("google/gemma-4-31b-it:free", "openrouter"), "google/gemma-4-31b-it:free");
+  assert.equal(resolveFastApiModel("google/gemma-4-26b-a4b-it:free", "openrouter"), "google/gemma-4-26b-a4b-it:free");
+  assert.equal(resolveFastApiModel("nvidia/nemotron-3.5-lightning:free", "openrouter"), "nvidia/nemotron-3.5-lightning:free");
+  assert.equal(resolveFastApiModel("meta/muse-ember-1.1:free", "openrouter"), "meta/muse-ember-1.1:free");
+
+  assert.equal(resolveFastApiModel(null, "gemini"), null);
+  assert.equal(resolveFastApiModel(null, "groq"), null);
+  assert.equal(resolveFastApiModel("", "openrouter"), null);
+
+  assert.equal(resolveFastApiModel("llama-3.3-70b-versatile", "groq"), "openai/gpt-oss-120b");
+  assert.equal(resolveFastApiModel("llama-3.1-8b-instant", "groq"), "openai/gpt-oss-120b");
+  assert.equal(resolveFastApiModel("meta-llama/llama-4-scout-17b-16e-instruct", "openrouter"), "google/gemma-4-31b-it:free");
+  assert.equal(resolveFastApiModel("google/gemini-2.5-flash", "openrouter"), "google/gemma-4-31b-it:free");
+  assert.equal(resolveFastApiModel("gemini-2.5-flash-lite", "groq"), "openai/gpt-oss-120b");
+  assert.equal(resolveFastApiModel("gemini-2.5-flash", "openrouter"), "google/gemma-4-31b-it:free");
 });

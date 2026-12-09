@@ -10,12 +10,33 @@ export function isAiBackendConfigured() {
   return Boolean(getAiBackendUrl());
 }
 
-/** Remap retired Gemini 2.5 model identifiers to supported Gemini 3.5 equivalents. */
+const PROVIDER_DEFAULT_MODELS = {
+  gemini: "gemini-2.5-flash-lite",
+  groq: "openai/gpt-oss-120b",
+  openrouter: "google/gemma-4-31b-it:free",
+};
+
+const DEPRECATED_MODELS = new Set([
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "google/gemini-2.5-flash",
+]);
+
+/** Resolve and validate a model ID for the requested AI provider while preserving explicit null. */
 export function resolveFastApiModel(model, provider = "gemini") {
+  const safeProvider =
+    typeof provider === "string" && provider.trim()
+      ? provider.trim().toLowerCase()
+      : "gemini";
+  if (model === null || model === undefined) return null;
   const value = typeof model === "string" ? model.trim() : "";
-  if (provider && provider !== "gemini") return value || null;
-  if (!value || /^gemini-2\.5-(flash-lite|flash|pro)$/i.test(value)) {
-    return "gemini-3.5-flash-lite";
+  if (!value) return null;
+  if (DEPRECATED_MODELS.has(value)) {
+    return PROVIDER_DEFAULT_MODELS[safeProvider] || null;
+  }
+  if (safeProvider !== "gemini" && /^gemini-/i.test(value)) {
+    return PROVIDER_DEFAULT_MODELS[safeProvider] || null;
   }
   return value;
 }

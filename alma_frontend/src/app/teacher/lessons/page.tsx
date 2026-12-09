@@ -10,7 +10,20 @@ import MangoIcon from "@/components/MangoIcon";
 import LessonBlocks from "@/components/lessons/LessonBlocks";
 import StudentLessonPreview from "@/components/lessons/StudentLessonPreview";
 import api, { toProxyAudioUrl } from "@/services/api";
-import { getActiveAiPayload } from "@/lib/ai-models";
+import {
+  AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_OPTIONS,
+  AUTO_MODEL_VALUE,
+  type AiProvider,
+  buildAiProviderPayload,
+  DEFAULT_AI_PROVIDER,
+  getDefaultModelForProvider,
+  getModelsForProvider,
+  loadSavedAiSettings,
+  normalizeAiProvider,
+  resolveModelForProvider,
+  saveAiSettings,
+} from "@/lib/ai-models";
 import type {
   LessonDocument,
   LessonSection,
@@ -137,6 +150,16 @@ function LessonsContent() {
   const [actionBusy, setActionBusy] = useState(false);
   const [synthesizing, setSynthesizing] = useState(false);
   const [activeRegenJobId, setActiveRegenJobId] = useState<string | null>(null);
+  const [llmProvider, setLlmProvider] = useState<AiProvider>(DEFAULT_AI_PROVIDER);
+  const [generatorModel, setGeneratorModel] = useState<string>(
+    AI_PROVIDER_DEFAULTS[DEFAULT_AI_PROVIDER],
+  );
+
+  useEffect(() => {
+    const saved = loadSavedAiSettings();
+    setLlmProvider(saved.provider);
+    setGeneratorModel(saved.model);
+  }, []);
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -415,7 +438,7 @@ function LessonsContent() {
         "Improve clarity, examples, and step-by-step explanations.";
       const res = await api.post(`/lessons/${encodeURIComponent(activeLesson._id)}/regenerate`, {
         teacher_feedback: feedback,
-        ...getActiveAiPayload(),
+        ...buildAiProviderPayload(llmProvider, generatorModel),
       });
       const job: JobItem = res.data?.data || res.data;
       if (job?.job_id) {
@@ -502,6 +525,7 @@ function LessonsContent() {
         topic: job.topic || "Programming Lesson",
         programming_language: job.programming_language || "Python",
         grade_level: job.grade_level || "Grade 8",
+        ...buildAiProviderPayload(llmProvider, generatorModel),
       });
       const newJob: JobItem = res.data?.data || res.data;
       if (newJob?.job_id) {
@@ -1353,6 +1377,52 @@ function LessonsContent() {
                       rows={3}
                       className="w-full rounded-2xl border border-[#d2dcd7] p-3 text-xs text-[#10292e] placeholder:text-[#5a6e70]/60 focus:outline-none focus:ring-2 focus:ring-[#ffa11f] resize-none"
                     />
+                    <div className="space-y-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[#607274]">LLM Provider</span>
+                        <select
+                          value={llmProvider}
+                          onChange={(e) => {
+                            const nextProvider = normalizeAiProvider(e.target.value);
+                            const nextModel = getDefaultModelForProvider(nextProvider);
+                            setLlmProvider(nextProvider);
+                            setGeneratorModel(nextModel);
+                            saveAiSettings(nextProvider, nextModel);
+                          }}
+                          className="w-full rounded-xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2 text-xs font-semibold text-[#10292e]"
+                        >
+                          {AI_PROVIDER_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[#607274]">Generator Model</span>
+                        <select
+                          value={resolveModelForProvider(llmProvider, generatorModel)}
+                          onChange={(e) => {
+                            const nextModel = resolveModelForProvider(
+                              llmProvider,
+                              e.target.value,
+                            );
+                            setGeneratorModel(nextModel);
+                            saveAiSettings(llmProvider, nextModel);
+                          }}
+                          className="w-full rounded-xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2 text-xs font-semibold text-[#10292e]"
+                        >
+                          <option value={AUTO_MODEL_VALUE}>
+                            Auto (Backend Default)
+                          </option>
+                          {getModelsForProvider(llmProvider).map((modelName) => (
+                            <option key={modelName} value={modelName}>
+                              {modelName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                     <div className="space-y-2">
                       {!isApproved && (
                         <>

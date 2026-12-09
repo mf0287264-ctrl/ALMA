@@ -18,7 +18,20 @@ import TeacherSidebar from "@/components/TeacherSidebar";
 import MangoIcon from "@/components/MangoIcon";
 import api from "@/services/api";
 import { apiError } from "@/lib/api-error";
-import { getActiveAiPayload } from "@/lib/ai-models";
+import {
+  AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_OPTIONS,
+  AUTO_MODEL_VALUE,
+  type AiProvider,
+  buildAiProviderPayload,
+  DEFAULT_AI_PROVIDER,
+  getDefaultModelForProvider,
+  getModelsForProvider,
+  loadSavedAiSettings,
+  normalizeAiProvider,
+  resolveModelForProvider,
+  saveAiSettings,
+} from "@/lib/ai-models";
 
 interface CourseOption {
   _id: string;
@@ -69,8 +82,18 @@ function TeacherPracticeContent() {
   const [grade, setGrade] = useState("Grade 8");
   const [concepts, setConcepts] = useState("range() bounds\naccumulator pattern");
   const [status, setStatus] = useState<"published" | "draft">("published");
+  const [llmProvider, setLlmProvider] = useState<AiProvider>(DEFAULT_AI_PROVIDER);
+  const [generatorModel, setGeneratorModel] = useState<string>(
+    AI_PROVIDER_DEFAULTS[DEFAULT_AI_PROVIDER],
+  );
   const [generating, setGenerating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = loadSavedAiSettings();
+    setLlmProvider(saved.provider);
+    setGeneratorModel(saved.model);
+  }, []);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -161,7 +184,7 @@ function TeacherPracticeContent() {
           .split("\n")
           .map((c) => c.trim())
           .filter(Boolean),
-        ...getActiveAiPayload(),
+        ...buildAiProviderPayload(llmProvider, generatorModel),
       });
       const created: PracticeSetItem = res.data?.data || res.data;
       setSets((prev) => [created, ...prev.filter((s) => s.practice_id !== created.practice_id)]);
@@ -333,6 +356,54 @@ function TeacherPracticeContent() {
                   >
                     <option value="published">Published</option>
                     <option value="draft">Draft</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[#607274]">LLM Provider</span>
+                  <select
+                    value={llmProvider}
+                    onChange={(e) => {
+                      const nextProvider = normalizeAiProvider(e.target.value);
+                      const nextModel = getDefaultModelForProvider(nextProvider);
+                      setLlmProvider(nextProvider);
+                      setGeneratorModel(nextModel);
+                      saveAiSettings(nextProvider, nextModel);
+                    }}
+                    className="w-full rounded-xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2.5 text-xs font-semibold text-[#10292e]"
+                  >
+                    {AI_PROVIDER_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[#607274]">Generator Model</span>
+                  <select
+                    value={resolveModelForProvider(llmProvider, generatorModel)}
+                    onChange={(e) => {
+                      const nextModel = resolveModelForProvider(
+                        llmProvider,
+                        e.target.value,
+                      );
+                      setGeneratorModel(nextModel);
+                      saveAiSettings(llmProvider, nextModel);
+                    }}
+                    className="w-full rounded-xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2.5 text-xs font-semibold text-[#10292e]"
+                  >
+                    <option value={AUTO_MODEL_VALUE}>
+                      Auto (Backend Default)
+                    </option>
+                    {getModelsForProvider(llmProvider).map((modelName) => (
+                      <option key={modelName} value={modelName}>
+                        {modelName}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>

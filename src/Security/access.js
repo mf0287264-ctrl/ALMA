@@ -389,10 +389,20 @@ export function createApiAccessGuard({
             segments.length === 1
           ) {
             req.body.requested_by = String(user._id);
-            req.body.model =
-              typeof req.body.model === "string" && req.body.model.trim()
-                ? req.body.model.trim().slice(0, 80)
-                : process.env.GEMINI_MODEL || "gemini-2.5-flash";
+            const provider =
+              typeof req.body.provider === "string" && req.body.provider.trim()
+                ? req.body.provider.trim().toLowerCase()
+                : "gemini";
+            if (req.body.model === null) {
+              req.body.model = null;
+            } else if (typeof req.body.model === "string" && req.body.model.trim()) {
+              req.body.model = req.body.model.trim().slice(0, 80);
+            } else {
+              req.body.model =
+                provider === "gemini"
+                  ? process.env.GEMINI_MODEL || "gemini-2.5-flash-lite"
+                  : null;
+            }
             for (const key of [
               "_id",
               "job_id",

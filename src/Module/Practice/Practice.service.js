@@ -151,6 +151,7 @@ class PracticeService {
       lesson_id: body.lesson_id,
     });
 
+    const provider = body.provider || "gemini";
     const payload = {
       topic: body.topic.trim(),
       course_id: placement.course_id,
@@ -158,8 +159,15 @@ class PracticeService {
       programming_language: body.programming_language || "Python",
       grade_level: body.grade_level || "Grade 8",
       concepts_to_cover: Array.isArray(body.concepts_to_cover) ? body.concepts_to_cover : [],
-      provider: body.provider || "gemini",
-      model: resolveFastApiModel(body.model || process.env.GEMINI_MODEL, body.provider || "gemini"),
+      provider,
+      model: resolveFastApiModel(
+        body.model !== undefined
+          ? body.model
+          : provider === "gemini"
+            ? process.env.GEMINI_MODEL || "gemini-2.5-flash-lite"
+            : null,
+        provider,
+      ),
     };
 
     const remoteSet = await aiJsonRequest("/api/v1/practice/generate", {
