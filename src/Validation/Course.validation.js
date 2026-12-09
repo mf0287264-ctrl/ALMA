@@ -9,6 +9,7 @@ export const createCourseSchema = z.object({
   language: z.string().default('en'),
   status: z.enum(['draft', 'published', 'archived']).default('draft'),
   created_by: z.string().optional().nullable().default(null),
+  group_id: z.string().optional().nullable(),
   course_image: z.string().optional().nullable()
 });
 
@@ -21,6 +22,7 @@ export const updateCourseSchema = z.object({
   curriculum: z.string().optional(),
   language: z.string().optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
+  group_id: z.string().optional().nullable(),
   course_image: z.string().optional().nullable()
 });
 

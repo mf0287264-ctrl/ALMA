@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   CheckCircle2,
@@ -17,6 +19,33 @@ import { toast } from "sonner";
 import Sidebar from "@/components/Sidebar";
 import MangoIcon from "@/components/MangoIcon";
 import api from "@/services/api";
+import { apiError } from "@/lib/api-error";
+import {
+  AI_PROVIDER_DEFAULTS,
+  buildAiProviderPayload,
+  DEFAULT_AI_PROVIDER,
+} from "@/lib/ai-models";
+
+function isEvaluationPassed(result: Record<string, unknown> | null): boolean {
+  if (!result) return false;
+  if (typeof result.passed === "boolean") return result.passed;
+  if (typeof result.is_correct === "boolean") return result.is_correct;
+  if (typeof result.status === "string") {
+    return ["correct", "passed", "pass", "success"].includes(result.status.trim().toLowerCase());
+  }
+  return false;
+}
+
+function getNextDifficulty(result: Record<string, unknown> | null): "easy" | "medium" | "hard" | null {
+  if (!result) return null;
+  const candidate = result.next_difficulty ?? result.new_difficulty;
+  if (typeof candidate !== "string") return null;
+  const normalized = candidate.trim().toLowerCase();
+  if (normalized === "easy" || normalized === "medium" || normalized === "hard") {
+    return normalized;
+  }
+  return null;
+}
 
 interface PuzzleChallenge {
   puzzle_id?: string;
@@ -43,6 +72,10 @@ interface CodingExercise {
 interface PracticeSet {
   practice_id: string;
   topic: string;
+  course_id?: string | null;
+  lesson_id?: string | null;
+  course_title?: string | null;
+  lesson_title?: string | null;
   programming_language: string;
   grade_level: string;
   concepts_covered?: string[];
@@ -50,7 +83,11 @@ interface PracticeSet {
   exercises?: CodingExercise[];
 }
 
-export default function PracticeArenaPage() {
+function PracticeArenaContent() {
+  const searchParams = useSearchParams();
+  const paramPracticeId = searchParams.get("practiceId") || "";
+  const paramCourseId = searchParams.get("courseId") || "";
+  const paramLessonId = searchParams.get("lessonId") || "";
   const { data: session } = useSession();
   const [sets, setSets] = useState<PracticeSet[]>([]);
   const [selectedSetId, setSelectedSetId] = useState<string>("");
@@ -74,11 +111,18 @@ export default function PracticeArenaPage() {
 
   async function loadPracticeList() {
     try {
-      const res = await api.get("/practice");
+      const qs = new URLSearchParams();
+      if (paramLessonId) qs.set("lesson_id", paramLessonId);
+      else if (paramCourseId) qs.set("course_id", paramCourseId);
+      const res = await api.get(`/practice${qs.size ? `?${qs}` : ""}`);
       const list: PracticeSet[] = res.data?.data || [];
       setSets(list);
       if (list.length > 0) {
-        setSelectedSetId((prev) => prev || list[0].practice_id);
+        const preferred =
+          (paramPracticeId && list.find((s) => s.practice_id === paramPracticeId)) ||
+          (paramLessonId && list.find((s) => String(s.lesson_id || "") === paramLessonId)) ||
+          list[0];
+        setSelectedSetId((prev) => prev || preferred.practice_id);
       }
     } catch {
       toast.error("Could not load practice sets.");
@@ -141,8 +185,10 @@ export default function PracticeArenaPage() {
         programming_language: "Python",
         grade_level: "Grade 8",
         concepts_to_cover: [],
-        provider: "gemini",
-        model: "gemini-3.5-flash-lite",
+        ...buildAiProviderPayload(
+          DEFAULT_AI_PROVIDER,
+          AI_PROVIDER_DEFAULTS[DEFAULT_AI_PROVIDER],
+        ),
       });
       const created: PracticeSet = res.data?.data || res.data;
       setSets((prev) => [created, ...prev.filter((s) => s.practice_id !== created.practice_id)]);
@@ -171,14 +217,14 @@ export default function PracticeArenaPage() {
       );
       const data = res.data?.data || res.data;
       setEvalResult(data);
-      const passed = Boolean(data?.passed ?? data?.is_correct);
+      const passed = isEvaluationPassed(data);
       if (passed) {
         toast.success("Solution passed! Nice problem solving.");
       } else {
         toast.info("Keep iterating—check ALMA's feedback below.");
       }
-    } catch {
-      toast.error("Could not evaluate code submission.");
+    } catch (err) {
+      toast.error(apiError(err, "Could not evaluate code submission."));
     } finally {
       setSubmitting(false);
     }
@@ -256,6 +302,11 @@ export default function PracticeArenaPage() {
                     <p className="text-[10px] text-[#607274] mt-0.5">
                       {s.programming_language} · {s.grade_level}
                     </p>
+                    {(s.course_title || s.lesson_title) && (
+                      <p className="text-[10px] font-semibold text-[#118a80] mt-1 truncate">
+                        {[s.course_title, s.lesson_title].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
                   </button>
                 ))}
               </div>
@@ -264,6 +315,23 @@ export default function PracticeArenaPage() {
               <div className="lg:col-span-9 space-y-6">
                 {activeSet && (
                   <>
+                    {(activeSet.course_title || activeSet.lesson_id) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#d2ede7] bg-[#e6f5f2] px-4 py-2.5 text-xs">
+                        <span className="font-bold text-[#10292e]">
+                          {activeSet.course_title ? `Course: ${activeSet.course_title}` : ""}
+                          {activeSet.course_title && activeSet.lesson_title ? " · " : ""}
+                          {activeSet.lesson_title ? `Lesson: ${activeSet.lesson_title}` : ""}
+                        </span>
+                        {activeSet.lesson_id && (
+                          <Link
+                            href={`/my-lessons/player?lessonId=${encodeURIComponent(activeSet.lesson_id)}`}
+                            className="font-extrabold text-[#118a80] hover:underline"
+                          >
+                            Back to Lesson &rarr;
+                          </Link>
+                        )}
+                      </div>
+                    )}
                     {/* Tiered Coding Exercise */}
                     {activeExercise && (
                       <section className="rounded-3xl border border-[#e8eeea] bg-white p-6 shadow-xs space-y-5">
@@ -299,8 +367,10 @@ export default function PracticeArenaPage() {
 
                         {activeExercise.expected_output && (
                           <div className="rounded-xl bg-[#fafaf8] border border-[#e8eeea] px-4 py-2.5 text-xs font-mono text-[#10292e]">
-                            <span className="font-bold text-[#118a80]">Expected output:</span>{" "}
-                            {activeExercise.expected_output}
+                            <span className="font-bold text-[#118a80] block mb-1">Expected output:</span>
+                            <pre className="whitespace-pre-wrap font-mono text-xs text-[#10292e]">
+                              {activeExercise.expected_output}
+                            </pre>
                           </div>
                         )}
 
@@ -355,50 +425,81 @@ export default function PracticeArenaPage() {
                           </div>
                         )}
 
-                        {evalResult && (
-                          <div
-                            className={`rounded-2xl border p-4 space-y-2 ${
-                              evalResult.passed || evalResult.is_correct
-                                ? "bg-[#e6f5f2] border-[#d2ede7]"
-                                : "bg-[#fff0f3] border-[#fecaca]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-sm font-black text-[#10292e]">
-                                {evalResult.passed || evalResult.is_correct ? (
-                                  <CheckCircle2 className="h-4 w-4 text-[#118a80]" />
-                                ) : (
-                                  <XCircle className="h-4 w-4 text-[#f25c78]" />
+                        {evalResult && (() => {
+                          const evalPassed = isEvaluationPassed(evalResult);
+                          const nextDiff = getNextDifficulty(evalResult);
+                          const canPromote =
+                            Boolean(nextDiff) &&
+                            nextDiff !== difficulty &&
+                            Boolean(activeSet.exercises?.some((e) => e.difficulty === nextDiff));
+                          const actualOutput =
+                            typeof evalResult.actual_output === "string" ? evalResult.actual_output : null;
+                          const expectedOutput =
+                            typeof evalResult.expected_output === "string" ? evalResult.expected_output : null;
+
+                          return (
+                            <div
+                              className={`rounded-2xl border p-4 space-y-3 ${
+                                evalPassed
+                                  ? "bg-[#e6f5f2] border-[#d2ede7]"
+                                  : "bg-[#fff0f3] border-[#fecaca]"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-sm font-black text-[#10292e]">
+                                  {evalPassed ? (
+                                    <CheckCircle2 className="h-4 w-4 text-[#118a80]" />
+                                  ) : (
+                                    <XCircle className="h-4 w-4 text-[#f25c78]" />
+                                  )}
+                                  {evalPassed ? "Challenge Passed!" : "Not quite there yet"}
+                                </span>
+                                {canPromote && nextDiff && (
+                                  <button
+                                    type="button"
+                                    onClick={() => selectDifficulty(nextDiff)}
+                                    className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#118a80] cursor-pointer shadow-2xs hover:bg-[#f0faf8]"
+                                  >
+                                    <Trophy className="h-3 w-3" />
+                                    Next: {nextDiff}
+                                  </button>
                                 )}
-                                {evalResult.passed || evalResult.is_correct
-                                  ? "Challenge Passed!"
-                                  : "Not quite there yet"}
-                              </span>
-                              {typeof evalResult.next_difficulty === "string" && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    selectDifficulty(
-                                      evalResult.next_difficulty as "easy" | "medium" | "hard",
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#118a80] cursor-pointer"
-                                >
-                                  <Trophy className="h-3 w-3" />
-                                  Next: {evalResult.next_difficulty}
-                                </button>
+                              </div>
+                              <p className="text-xs text-[#10292e] leading-relaxed whitespace-pre-wrap">
+                                {String(
+                                  evalResult.feedback ||
+                                    evalResult.evaluation_feedback ||
+                                    evalResult.message ||
+                                    "Evaluation complete.",
+                                )}
+                              </p>
+                              {(actualOutput !== null || expectedOutput !== null) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                  {actualOutput !== null && (
+                                    <div className="rounded-xl bg-white/80 border border-[#e8eeea] p-3">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#607274] block mb-1">
+                                        Your output
+                                      </span>
+                                      <pre className="whitespace-pre-wrap font-mono text-[11px] text-[#10292e]">
+                                        {actualOutput || "(no output)"}
+                                      </pre>
+                                    </div>
+                                  )}
+                                  {expectedOutput !== null && (
+                                    <div className="rounded-xl bg-white/80 border border-[#e8eeea] p-3">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#118a80] block mb-1">
+                                        Expected output
+                                      </span>
+                                      <pre className="whitespace-pre-wrap font-mono text-[11px] text-[#10292e]">
+                                        {expectedOutput}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </div>
                               )}
                             </div>
-                            <p className="text-xs text-[#10292e] leading-relaxed">
-                              {String(
-                                evalResult.feedback ||
-                                  evalResult.evaluation_feedback ||
-                                  evalResult.message ||
-                                  "Evaluation complete.",
-                              )}
-                            </p>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </section>
                     )}
 
@@ -487,5 +588,19 @@ export default function PracticeArenaPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function PracticeArenaPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen w-full items-center justify-center bg-[#fff8ec]">
+          <MangoIcon size={56} animated />
+        </div>
+      }
+    >
+      <PracticeArenaContent />
+    </Suspense>
   );
 }

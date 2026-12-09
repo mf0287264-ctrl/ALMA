@@ -2,8 +2,8 @@
 import modulesRepository from '../Modules/Modules.repository.js';
 import lessonsRepository from '../Lessons/Lessons.repository.js';
 import studentsRepository from '../Students/Students.repository.js';
-import { normalizeVisibility } from '../../Whiteboard/lessonSummary.js';
-import { isPublishedLesson } from '../../Whiteboard/lessonSummary.js';
+import { normalizeVisibility, isPublishedLesson } from '../../Whiteboard/lessonSummary.js';
+import { questionsForViewer } from '../../Security/grading.js';
 import { ObjectId } from 'mongodb';
 import { db } from '../../DB/db.connection.js';
 import { httpError } from '../../Security/input.js';
@@ -15,16 +15,42 @@ class CoursesService {
 
   async getAllCourses(filter, user = null) {
     const courses = await coursesRepository.findAll(filter);
-    const userEnrolledIds = user?.enrolled_courses?.map(id => id.toString()) || [];
+    const userEnrolledIds = new Set(user?.enrolled_courses?.map(id => id.toString()) || []);
+    const groupIds = new Set();
+    const groupCourseIds = new Set();
+    if (user?._id && user.role === 'student') {
+      const uidForms = ObjectId.isValid(String(user._id)) ? [new ObjectId(String(user._id)), String(user._id)] : [user._id];
+      const studentGroups = await db
+        .collection('teachergroups')
+        .find({ students: { $in: uidForms } }, { projection: { _id: 1, courses: 1 } })
+        .limit(100)
+        .toArray();
+      studentGroups.forEach((g) => {
+        groupIds.add(String(g._id));
+        (g.courses || []).forEach((cid) => groupCourseIds.add(String(cid)));
+      });
+    }
+
+    const visibleCourses =
+      user?.role === 'student'
+        ? courses.filter((c) => !c.group_id || groupIds.has(String(c.group_id)))
+        : !user
+          ? courses.filter((c) => !c.group_id)
+          : courses;
 
     const coursesWithModules = await Promise.all(
-      courses.map(async (course) => {
+      visibleCourses.map(async (course) => {
         const modulesCount = await modulesRepository.countByCourse(course._id);
-        const isEnrolled = userEnrolledIds.includes(course._id.toString());
+        const courseIdStr = course._id.toString();
+        const isGroupMember =
+          (course.group_id && groupIds.has(String(course.group_id))) ||
+          groupCourseIds.has(courseIdStr);
+        const isEnrolled = userEnrolledIds.has(courseIdStr) || isGroupMember;
         return {
           ...course,
           modules_count: modulesCount,
           is_enrolled: isEnrolled,
+          is_group_only: Boolean(course.group_id),
         };
       })
     );
@@ -72,12 +98,53 @@ class CoursesService {
       } else {
         isEnrolled = await studentsRepository.isEnrolled(user._id, course._id);
       }
+      if (!isEnrolled && user.role === 'student') {
+        const uidForms = ObjectId.isValid(String(user._id)) ? [new ObjectId(String(user._id)), String(user._id)] : [user._id];
+        const groupCriteria = [{ courses: { $in: [course._id, String(course._id)] } }];
+        if (course.group_id) {
+          const gStr = String(course.group_id);
+          groupCriteria.push({ _id: { $in: ObjectId.isValid(gStr) ? [new ObjectId(gStr), gStr] : [course.group_id] } });
+        }
+        const memberGroup = await db
+          .collection('teachergroups')
+          .findOne({ students: { $in: uidForms }, $or: groupCriteria }, { projection: { _id: 1 } });
+        if (memberGroup) isEnrolled = true;
+      }
     }
 
     return {
       ...course,
       modules: modulesWithLessons,
       lessons: unassigned,
+      assessments: await (async () => {
+        const courseIdForms = [course._id, String(course._id)];
+        const raw = await db.collection('assessments').find({ course_id: { $in: courseIdForms } }).sort({ created_at: -1 }).limit(100).toArray();
+        const lessonTitleMap = new Map(visibleLessons.map((l) => [String(l._id), l.topic || l.title]));
+        return raw.filter((a) => author || a.status === 'published').map((a) => ({
+          ...questionsForViewer(a, user),
+          lesson_title: a.lesson_id ? lessonTitleMap.get(String(a.lesson_id)) || null : null,
+        }));
+      })(),
+      quizzes: await (async () => {
+        const courseIdForms = [course._id, String(course._id)];
+        const raw = await db.collection('quizzes').find({ course_id: { $in: courseIdForms } }).sort({ created_at: -1 }).limit(100).toArray();
+        const lessonTitleMap = new Map(visibleLessons.map((l) => [String(l._id), l.topic || l.title]));
+        return raw.filter((q) => author || q.status === 'published').map((q) => ({
+          ...questionsForViewer(q, user),
+          lesson_title: q.lesson_id ? lessonTitleMap.get(String(q.lesson_id)) || null : null,
+        }));
+      })(),
+      practice_sets: await (async () => {
+        const courseIdForms = [course._id, String(course._id)];
+        const raw = await db.collection('practice_sets').find({ course_id: { $in: courseIdForms } }).sort({ created_at: -1 }).limit(100).toArray();
+        const lessonTitleMap = new Map(visibleLessons.map((l) => [String(l._id), l.topic || l.title]));
+        return raw.filter((p) => author || (p.status !== 'draft' && p.status !== 'archived')).map((p) => ({
+          ...p,
+          practice_id: p.practice_id || String(p._id),
+          status: p.status || 'published',
+          lesson_title: p.lesson_title || (p.lesson_id ? lessonTitleMap.get(String(p.lesson_id)) || null : null),
+        }));
+      })(),
       is_owner: Boolean(author),
       is_enrolled: isEnrolled,
     };

@@ -130,7 +130,7 @@ class LessonGenerationsService {
         if (!r?.job_id) continue;
         const local = byJobId.get(r.job_id);
         if (local) {
-          const updated = await lessonGenerationsRepository.update(local.job_id, {
+          let updated = await lessonGenerationsRepository.update(local.job_id, {
             status: r.status || local.status,
             current_step: r.current_step || local.current_step,
             progress_percent: r.progress_percent ?? local.progress_percent,
@@ -138,6 +138,18 @@ class LessonGenerationsService {
             error: r.error ?? local.error,
             completed_at: r.completed_at || local.completed_at || null,
           });
+          if (
+            (updated?.status || r.status) === 'completed' &&
+            r.lesson_id &&
+            (!updated?.ai_synced_lesson_id || !updated?.lesson_id)
+          ) {
+            updated = await this._syncCompletedLessonFromJob(updated, r.lesson_id, { authHeader, fetchImpl });
+            if (updated?.lesson_id) {
+              updated = await lessonGenerationsRepository.update(local.job_id, {
+                ai_synced_lesson_id: r.lesson_id,
+              });
+            }
+          }
           byJobId.set(r.job_id, updated);
         } else if (!filter?.requested_by || String(r.requested_by || '') === String(filter.requested_by)) {
           byJobId.set(r.job_id, r);

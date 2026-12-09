@@ -23,7 +23,7 @@ export async function proxy(request: NextRequest) {
     `img-src 'self' data: blob: https:${dev && assetOrigin ? ` ${assetOrigin}` : ""}`,
     `media-src 'self' blob: https:${dev && assetOrigin ? ` ${assetOrigin}` : ""}`,
     "font-src 'self' data:",
-    `connect-src 'self'${dev ? ` ws://127.0.0.1:${devPort} ws://localhost:${devPort} ws://[::1]:${devPort}` : ""}`,
+    `connect-src 'self' wss://generativelanguage.googleapis.com${dev ? ` ws://127.0.0.1:${devPort} ws://localhost:${devPort} ws://[::1]:${devPort}` : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -9,11 +9,14 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
+  Code2,
   Edit3,
   Eye,
   EyeOff,
+  FileCheck,
   FolderPlus,
   Layers,
   Loader2,
@@ -40,6 +43,46 @@ interface CourseModule {
   lessons?: LessonDocument[];
 }
 
+interface CourseAssessment {
+  _id: string;
+  title: string;
+  description?: string;
+  course_id?: string;
+  module_id?: string | null;
+  lesson_id?: string | null;
+  lesson_title?: string | null;
+  questions?: { question_text: string; points?: number }[];
+  total_points: number;
+  passing_score: number;
+  status: "draft" | "published" | "archived";
+}
+
+interface CourseQuiz {
+  _id: string;
+  title: string;
+  topic?: string;
+  course_id?: string;
+  lesson_id?: string | null;
+  lesson_title?: string | null;
+  difficulty?: string;
+  time_limit_minutes?: number;
+  passing_score?: number;
+  questions?: { question_text: string }[];
+  status: "draft" | "published" | "archived";
+}
+
+interface CoursePracticeSet {
+  practice_id: string;
+  topic: string;
+  lesson_id?: string | null;
+  lesson_title?: string | null;
+  programming_language?: string;
+  grade_level?: string;
+  status?: "draft" | "published" | "archived";
+  exercises?: { title: string }[];
+  puzzles?: { title: string }[];
+}
+
 interface CourseDetail {
   _id: string;
   title: string;
@@ -51,6 +94,9 @@ interface CourseDetail {
   status: "draft" | "published" | "archived";
   modules?: CourseModule[];
   lessons?: LessonDocument[];
+  assessments?: CourseAssessment[];
+  quizzes?: CourseQuiz[];
+  practice_sets?: CoursePracticeSet[];
 }
 
 const DEFAULT_VISIBILITY: StudentVisibility = {
@@ -107,6 +153,30 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
   const [attachLessonId, setAttachLessonId] = useState("");
   const [attachModuleId, setAttachModuleId] = useState("");
 
+  // Create Assignment Modal
+  const [showAssignmentModal, setShowAssignmentModal] = useState(false);
+  const [assTitle, setAssTitle] = useState("");
+  const [assDesc, setAssDesc] = useState("");
+  const [assLessonId, setAssLessonId] = useState("");
+  const [assModuleId, setAssModuleId] = useState("");
+  const [assPassing, setAssPassing] = useState(60);
+  const [assStatus, setAssStatus] = useState<"published" | "draft">("published");
+  const [assQuestionText, setAssQuestionText] = useState("");
+  const [assOptions, setAssOptions] = useState(["", "", "", ""]);
+  const [assCorrectAnswer, setAssCorrectAnswer] = useState("");
+
+  // Create Quiz Modal
+  const [showQuizModal, setShowQuizModal] = useState(false);
+  const [quizTitle, setQuizTitle] = useState("");
+  const [quizTopic, setQuizTopic] = useState("");
+  const [quizLessonId, setQuizLessonId] = useState("");
+  const [quizDifficulty, setQuizDifficulty] = useState("medium");
+  const [quizTimeLimit, setQuizTimeLimit] = useState(15);
+  const [quizStatus, setQuizStatus] = useState<"published" | "draft">("published");
+  const [quizQuestionText, setQuizQuestionText] = useState("");
+  const [quizOptions, setQuizOptions] = useState(["", "", "", ""]);
+  const [quizCorrectAnswer, setQuizCorrectAnswer] = useState("");
+
   // Expanded visibility controls per lesson
   const [expandedLessonId, setExpandedLessonId] = useState<string | null>(null);
   const [lessonDetails, setLessonDetails] = useState<Record<string, LessonDocument>>({});
@@ -146,6 +216,13 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
     );
     (course?.lessons || []).forEach((l) => ids.add(String(l._id)));
     return ids;
+  }, [course]);
+
+  const allCourseLessonsList = useMemo(() => {
+    const list: LessonDocument[] = [];
+    (course?.modules || []).forEach((m) => (m.lessons || []).forEach((l) => list.push(l)));
+    (course?.lessons || []).forEach((l) => list.push(l));
+    return list;
   }, [course]);
 
   const attachableLessons = useMemo(
@@ -436,6 +513,12 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
       ...(detail?.student_visibility || lesson.student_visibility || {}),
     };
     const sections = getLessonSections(detail);
+    const linkedPracticeCount = (course?.practice_sets || []).filter(
+      (p) => String(p.lesson_id || "") === String(lesson._id),
+    ).length;
+    const linkedAssCount = (course?.assessments || []).filter(
+      (a) => String(a.lesson_id || "") === String(lesson._id),
+    ).length;
 
     return (
       <div
@@ -487,6 +570,8 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
                 {lesson.programming_language || "General"}
                 {lesson.grade_level ? ` · ${lesson.grade_level}` : ""}
                 {lesson.target_duration_minutes ? ` · ${lesson.target_duration_minutes} min` : ""}
+                {linkedPracticeCount > 0 ? ` · ${linkedPracticeCount} practice` : ""}
+                {linkedAssCount > 0 ? ` · ${linkedAssCount} assignment` : ""}
               </p>
             </div>
           </div>
@@ -538,12 +623,36 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
             </button>
 
             <Link
-              href={`/teacher/lessons?lessonId=${encodeURIComponent(lesson._id)}`}
+              href={`/teacher/lessons?lessonId=${encodeURIComponent(lesson._id)}&preview=1`}
               className="inline-flex items-center gap-1 rounded-full border border-[#e8eeea] bg-white px-3 py-1.5 text-[11px] font-bold text-[#10292e] hover:border-[#ffa11f]"
             >
               <Edit3 className="w-3 h-3" />
-              Edit
+              Preview &amp; Edit
             </Link>
+
+            <Link
+              href={`/teacher/practice?courseId=${encodeURIComponent(course?._id || "")}&lessonId=${encodeURIComponent(lesson._id)}`}
+              className="inline-flex items-center gap-1 rounded-full border border-[#d2ede7] bg-[#e6f5f2] px-2.5 py-1.5 text-[11px] font-bold text-[#118a80] hover:bg-[#d2ede7]"
+              title="Generate practice set for this lesson"
+            >
+              <Code2 className="w-3 h-3" />
+              + Practice
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAssLessonId(String(lesson._id));
+                setAssModuleId(lesson.module_id ? String(lesson.module_id) : "");
+                setAssTitle(`${lesson.topic} Assignment`);
+                setShowAssignmentModal(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-[#fae2b8] bg-[#fff8ec] px-2.5 py-1.5 text-[11px] font-bold text-[#a96310] hover:bg-[#fff3db] cursor-pointer"
+              title="Create assignment for this lesson"
+            >
+              <FileCheck className="w-3 h-3" />
+              + Assignment
+            </button>
 
             <button
               type="button"
@@ -877,6 +986,261 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
                   </div>
                 )}
               </section>
+
+              {/* Practice Sets Linked to Course & Lessons */}
+              <section className="rounded-3xl border border-[#e8eeea] bg-white p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f4f2] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Code2 className="w-4 h-4 text-[#118a80]" />
+                    <h2 className="text-lg font-black text-[#10292e]">
+                      Lesson &amp; Course Practice Arena Sets
+                    </h2>
+                  </div>
+                  <Link
+                    href={`/teacher/practice?courseId=${encodeURIComponent(course._id)}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f5f2] px-4 py-1.5 text-xs font-extrabold text-[#118a80] hover:bg-[#d2ede7]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Generate Practice Set
+                  </Link>
+                </div>
+
+                {(course.practice_sets || []).length === 0 ? (
+                  <p className="text-xs text-[#8a999b] py-3">
+                    No Practice Arena sets assigned to this course or its lessons yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(course.practice_sets || []).map((ps) => {
+                      const pub = ps.status !== "draft" && ps.status !== "archived";
+                      return (
+                        <div
+                          key={ps.practice_id}
+                          className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] p-4 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-extrabold text-[#10292e] truncate">{ps.topic}</p>
+                              <span
+                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                  pub ? "bg-[#e6f7ec] text-[#1e7e34]" : "bg-[#fff3db] text-[#a96310]"
+                                }`}
+                              >
+                                {pub ? "Published" : "Draft"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#607274] mt-0.5">
+                              {ps.lesson_title ? `Lesson: ${ps.lesson_title}` : "Course-wide"} ·{" "}
+                              {(ps.exercises || []).length} exercises · {(ps.puzzles || []).length} puzzles
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.patch(`/practice/${encodeURIComponent(ps.practice_id)}`, {
+                                  status: pub ? "draft" : "published",
+                                });
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#118a80] cursor-pointer"
+                              title={pub ? "Move to draft" : "Publish"}
+                            >
+                              {pub ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Delete "${ps.topic}"?`)) return;
+                                await api.delete(`/practice/${encodeURIComponent(ps.practice_id)}`);
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#b4233c] cursor-pointer"
+                              title="Delete practice set"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Course & Lesson Assignments */}
+              <section className="rounded-3xl border border-[#e8eeea] bg-white p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f4f2] pb-3">
+                  <div className="flex items-center gap-2">
+                    <FileCheck className="w-4 h-4 text-[#ffa11f]" />
+                    <h2 className="text-lg font-black text-[#10292e]">
+                      Course &amp; Lesson Assignments
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssLessonId("");
+                      setAssModuleId("");
+                      setAssTitle("");
+                      setShowAssignmentModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#fff8ec] border border-[#fae2b8] px-4 py-1.5 text-xs font-extrabold text-[#a96310] hover:bg-[#fff3db] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Assignment
+                  </button>
+                </div>
+
+                {(course.assessments || []).length === 0 ? (
+                  <p className="text-xs text-[#8a999b] py-3">
+                    No assignments created for this course or its lessons yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(course.assessments || []).map((a) => {
+                      const pub = a.status === "published";
+                      return (
+                        <div
+                          key={a._id}
+                          className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] p-4 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-extrabold text-[#10292e] truncate">{a.title}</p>
+                              <span
+                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                  pub ? "bg-[#e6f7ec] text-[#1e7e34]" : "bg-[#fff3db] text-[#a96310]"
+                                }`}
+                              >
+                                {a.status}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#607274] mt-0.5">
+                              {a.lesson_title ? `Lesson: ${a.lesson_title}` : "Course-wide assignment"} ·{" "}
+                              {(a.questions || []).length} questions · Pass: {a.passing_score}/{a.total_points}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.put(`/assessments/${encodeURIComponent(a._id)}`, {
+                                  status: pub ? "draft" : "published",
+                                });
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#118a80] cursor-pointer"
+                              title={pub ? "Set draft" : "Publish"}
+                            >
+                              {pub ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Delete assignment "${a.title}"?`)) return;
+                                await api.delete(`/assessments/${encodeURIComponent(a._id)}`);
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#b4233c] cursor-pointer"
+                              title="Delete assignment"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Course Quizzes */}
+              <section className="rounded-3xl border border-[#e8eeea] bg-white p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f4f2] pb-3">
+                  <div className="flex items-center gap-2">
+                    <CheckSquare className="w-4 h-4 text-[#118a80]" />
+                    <h2 className="text-lg font-black text-[#10292e]">
+                      Course Quizzes
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuizLessonId("");
+                      setQuizTitle("");
+                      setQuizTopic(course.subject || course.title);
+                      setShowQuizModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#10292e] px-4 py-1.5 text-xs font-extrabold text-white hover:bg-[#1b3d44] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Course Quiz
+                  </button>
+                </div>
+
+                {(course.quizzes || []).length === 0 ? (
+                  <p className="text-xs text-[#8a999b] py-3">
+                    No quizzes created for this course yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(course.quizzes || []).map((q) => {
+                      const pub = q.status === "published";
+                      return (
+                        <div
+                          key={q._id}
+                          className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] p-4 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-extrabold text-[#10292e] truncate">{q.title}</p>
+                              <span
+                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                  pub ? "bg-[#e6f7ec] text-[#1e7e34]" : "bg-[#fff3db] text-[#a96310]"
+                                }`}
+                              >
+                                {q.status}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#607274] mt-0.5">
+                              {q.lesson_title ? `Lesson: ${q.lesson_title}` : "Course quiz"} ·{" "}
+                              {(q.questions || []).length} questions · {q.time_limit_minutes || 15} min
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.put(`/quizzes/${encodeURIComponent(q._id)}`, {
+                                  status: pub ? "draft" : "published",
+                                });
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#118a80] cursor-pointer"
+                              title={pub ? "Set draft" : "Publish"}
+                            >
+                              {pub ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Delete quiz "${q.title}"?`)) return;
+                                await api.delete(`/quizzes/${encodeURIComponent(q._id)}`);
+                                await loadCourseAndLessons();
+                              }}
+                              className="p-1.5 rounded-full border border-[#e8eeea] bg-white text-[#5a6e70] hover:text-[#b4233c] cursor-pointer"
+                              title="Delete quiz"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </div>
           </div>
         )}
@@ -1033,6 +1397,370 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Create Assignment Modal */}
+      {showAssignmentModal && course && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-xl border border-[#e8eeea]">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-xl font-black text-[#10292e]">Create Assignment</h3>
+              <button
+                type="button"
+                onClick={() => setShowAssignmentModal(false)}
+                className="text-[#5a6e70] hover:text-[#10292e] font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!assTitle.trim() || !assQuestionText.trim() || !assCorrectAnswer.trim()) {
+                  toast.error("Provide title, question text, and correct answer.");
+                  return;
+                }
+                setBusyKey("create-ass");
+                try {
+                  await api.post("/assessments", {
+                    title: assTitle.trim(),
+                    description: assDesc.trim(),
+                    course_id: course._id,
+                    module_id: assModuleId || undefined,
+                    lesson_id: assLessonId || undefined,
+                    total_points: 100,
+                    passing_score: Math.max(0, Math.min(100, Number(assPassing) || 60)),
+                    status: assStatus,
+                    questions: [
+                      {
+                        question_id: "q-1",
+                        question_text: assQuestionText.trim(),
+                        question_type: "mcq",
+                        options: assOptions.map((o) => o.trim()).filter(Boolean),
+                        correct_answer: assCorrectAnswer.trim(),
+                        points: 100,
+                      },
+                    ],
+                  });
+                  toast.success(`Assignment "${assTitle.trim()}" created.`);
+                  setShowAssignmentModal(false);
+                  setAssQuestionText("");
+                  setAssOptions(["", "", "", ""]);
+                  setAssCorrectAnswer("");
+                  setAssDesc("");
+                  await loadCourseAndLessons();
+                } catch (err) {
+                  toast.error(apiError(err, "Could not create assignment."));
+                } finally {
+                  setBusyKey(null);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-[#10292e] mb-1">Assignment Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={assTitle}
+                  onChange={(e) => setAssTitle(e.target.value)}
+                  placeholder="e.g. Loops Practice Assignment"
+                  className="w-full rounded-2xl border border-[#d2dcd7] px-4 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Assign to Lesson (optional)</label>
+                  <select
+                    value={assLessonId}
+                    onChange={(e) => setAssLessonId(e.target.value)}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="">Course-wide assignment</option>
+                    {allCourseLessonsList.map((l) => (
+                      <option key={l._id} value={l._id}>
+                        {l.topic}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Status</label>
+                  <select
+                    value={assStatus}
+                    onChange={(e) => setAssStatus(e.target.value as "published" | "draft")}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="published">Published</option>
+                    <option value="draft">Draft</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Description</label>
+                  <input
+                    type="text"
+                    value={assDesc}
+                    onChange={(e) => setAssDesc(e.target.value)}
+                    placeholder="Instructions for students"
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Passing Score (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={assPassing}
+                    onChange={(e) => setAssPassing(Number(e.target.value))}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#118a80]">Question #1 *</p>
+                <input
+                  type="text"
+                  required
+                  value={assQuestionText}
+                  onChange={(e) => setAssQuestionText(e.target.value)}
+                  placeholder="Question prompt..."
+                  className="w-full rounded-xl border border-[#d2dcd7] bg-white px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  {assOptions.map((opt, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      value={opt}
+                      onChange={(e) =>
+                        setAssOptions((prev) => prev.map((o, i) => (i === idx ? e.target.value : o)))
+                      }
+                      placeholder={`Option ${idx + 1}`}
+                      className="rounded-xl border border-[#d2dcd7] bg-white px-3 py-1.5 text-xs"
+                    />
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={assCorrectAnswer}
+                  onChange={(e) => setAssCorrectAnswer(e.target.value)}
+                  placeholder="Correct answer (exact match)"
+                  className="w-full rounded-xl border border-[#d2dcd7] bg-white px-3 py-1.5 text-xs"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAssignmentModal(false)}
+                  className="flex-1 py-2.5 rounded-full border border-[#d2dcd7] text-xs font-bold text-[#5a6e70] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyKey === "create-ass"}
+                  className="flex-1 py-2.5 rounded-full bg-[#ffa11f] text-xs font-black text-[#10292e] cursor-pointer disabled:opacity-60"
+                >
+                  {busyKey === "create-ass" ? "Saving…" : "Save Assignment"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Course Quiz Modal */}
+      {showQuizModal && course && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-xl border border-[#e8eeea]">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-xl font-black text-[#10292e]">Create Course Quiz</h3>
+              <button
+                type="button"
+                onClick={() => setShowQuizModal(false)}
+                className="text-[#5a6e70] hover:text-[#10292e] font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!quizTitle.trim() || !quizQuestionText.trim() || !quizCorrectAnswer.trim()) {
+                  toast.error("Provide quiz title, question text, and correct answer.");
+                  return;
+                }
+                setBusyKey("create-quiz");
+                try {
+                  await api.post("/quizzes", {
+                    title: quizTitle.trim(),
+                    topic: quizTopic.trim() || course.subject || course.title,
+                    course_id: course._id,
+                    lesson_id: quizLessonId || undefined,
+                    difficulty: quizDifficulty,
+                    time_limit_minutes: Math.max(5, Number(quizTimeLimit) || 15),
+                    passing_score: 60,
+                    status: quizStatus,
+                    questions: [
+                      {
+                        question_id: "q-1",
+                        question_text: quizQuestionText.trim(),
+                        options: quizOptions.map((o) => o.trim()).filter(Boolean),
+                        correct_answer: quizCorrectAnswer.trim(),
+                        points: 100,
+                      },
+                    ],
+                  });
+                  toast.success(`Quiz "${quizTitle.trim()}" created.`);
+                  setShowQuizModal(false);
+                  setQuizQuestionText("");
+                  setQuizOptions(["", "", "", ""]);
+                  setQuizCorrectAnswer("");
+                  await loadCourseAndLessons();
+                } catch (err) {
+                  toast.error(apiError(err, "Could not create quiz."));
+                } finally {
+                  setBusyKey(null);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-[#10292e] mb-1">Quiz Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={quizTitle}
+                  onChange={(e) => setQuizTitle(e.target.value)}
+                  placeholder="e.g. Module Check Quiz"
+                  className="w-full rounded-2xl border border-[#d2dcd7] px-4 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Topic</label>
+                  <input
+                    type="text"
+                    value={quizTopic}
+                    onChange={(e) => setQuizTopic(e.target.value)}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Related Lesson (optional)</label>
+                  <select
+                    value={quizLessonId}
+                    onChange={(e) => setQuizLessonId(e.target.value)}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="">Whole course quiz</option>
+                    {allCourseLessonsList.map((l) => (
+                      <option key={l._id} value={l._id}>
+                        {l.topic}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Difficulty</label>
+                  <select
+                    value={quizDifficulty}
+                    onChange={(e) => setQuizDifficulty(e.target.value)}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Time (min)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    value={quizTimeLimit}
+                    onChange={(e) => setQuizTimeLimit(Number(e.target.value))}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#10292e] mb-1">Status</label>
+                  <select
+                    value={quizStatus}
+                    onChange={(e) => setQuizStatus(e.target.value as "published" | "draft")}
+                    className="w-full rounded-2xl border border-[#d2dcd7] px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="published">Published</option>
+                    <option value="draft">Draft</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#118a80]">Question #1 *</p>
+                <input
+                  type="text"
+                  required
+                  value={quizQuestionText}
+                  onChange={(e) => setQuizQuestionText(e.target.value)}
+                  placeholder="Quiz question..."
+                  className="w-full rounded-xl border border-[#d2dcd7] bg-white px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  {quizOptions.map((opt, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      value={opt}
+                      onChange={(e) =>
+                        setQuizOptions((prev) => prev.map((o, i) => (i === idx ? e.target.value : o)))
+                      }
+                      placeholder={`Option ${idx + 1}`}
+                      className="rounded-xl border border-[#d2dcd7] bg-white px-3 py-1.5 text-xs"
+                    />
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={quizCorrectAnswer}
+                  onChange={(e) => setQuizCorrectAnswer(e.target.value)}
+                  placeholder="Correct answer (exact match)"
+                  className="w-full rounded-xl border border-[#d2dcd7] bg-white px-3 py-1.5 text-xs"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowQuizModal(false)}
+                  className="flex-1 py-2.5 rounded-full border border-[#d2dcd7] text-xs font-bold text-[#5a6e70] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyKey === "create-quiz"}
+                  className="flex-1 py-2.5 rounded-full bg-[#10292e] text-xs font-black text-white cursor-pointer disabled:opacity-60"
+                >
+                  {busyKey === "create-quiz" ? "Saving…" : "Save Quiz"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

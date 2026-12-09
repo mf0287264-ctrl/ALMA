@@ -24,6 +24,8 @@ import {
   Loader2,
   ChevronRight,
   User,
+  Layers,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -49,6 +51,26 @@ interface DirectChatMessage {
   is_mine: boolean;
 }
 
+interface EnrolledCourseLesson {
+  _id: string;
+  title: string;
+  topic: string;
+  duration_minutes: number;
+  programming_language: string;
+  status: string;
+}
+
+interface EnrolledGroupCourse {
+  _id: string;
+  title: string;
+  description?: string;
+  subject?: string;
+  grade_level?: string;
+  is_group_only?: boolean;
+  lessons_count?: number;
+  lessons?: EnrolledCourseLesson[];
+}
+
 interface EnrolledGroupLesson {
   _id: string;
   title: string;
@@ -56,7 +78,17 @@ interface EnrolledGroupLesson {
   duration_minutes: number;
   programming_language: string;
   lesson_id?: string;
+  course_id?: string | null;
+  course_title?: string | null;
   created_at: string;
+}
+
+interface EnrolledTaskSubmission {
+  _id?: string;
+  student_id: string;
+  student_name: string;
+  response_text?: string;
+  submitted_at: string;
 }
 
 interface EnrolledGroupTask {
@@ -64,7 +96,10 @@ interface EnrolledGroupTask {
   title: string;
   description?: string;
   due_date?: string;
+  lesson_id?: string | null;
+  lesson_title?: string | null;
   status: "assigned" | "completed";
+  submissions?: EnrolledTaskSubmission[];
   created_at: string;
 }
 
@@ -87,6 +122,7 @@ interface EnrolledGroup {
   class_code: string;
   teacher_id: { _id?: string; first_name?: string; last_name?: string } | null;
   teacher_name: string;
+  courses?: EnrolledGroupCourse[];
   lessons: EnrolledGroupLesson[];
   tasks: EnrolledGroupTask[];
   messages: EnrolledGroupMessage[];
@@ -101,7 +137,9 @@ export default function TeacherCommunicationPage() {
   const [myGroups, setMyGroups] = useState<EnrolledGroup[]>([]);
   const [loadingGroups, setLoadingGroups] = useState(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [classSubTab, setClassSubTab] = useState<"lessons" | "tasks" | "chat">("lessons");
+  const [classSubTab, setClassSubTab] = useState<"courses" | "lessons" | "tasks" | "chat">("lessons");
+  const [taskResponses, setTaskResponses] = useState<Record<string, string>>({});
+  const [submittingTaskId, setSubmittingTaskId] = useState<string | null>(null);
 
   // Join code state
   const [joinCode, setJoinCode] = useState("");
@@ -232,6 +270,27 @@ export default function TeacherCommunicationPage() {
       toast.error(apiError(err, "Failed to join class. Please verify the code."));
     } finally {
       setIsJoining(false);
+    }
+  };
+
+  // Submit a class group task
+  const handleSubmitGroupTask = async (taskId: string) => {
+    if (!activeGroup) return;
+    setSubmittingTaskId(taskId);
+    try {
+      const res = await api.post(
+        `/teacher-groups/${activeGroup._id}/tasks/${taskId}/submit`,
+        { response_text: taskResponses[taskId] || "" },
+      );
+      const updated = res.data?.data;
+      if (updated) {
+        setMyGroups((prev) => prev.map((g) => (g._id === updated._id ? updated : g)));
+      }
+      toast.success("Task submitted!");
+    } catch (err: unknown) {
+      toast.error(apiError(err, "Could not submit task."));
+    } finally {
+      setSubmittingTaskId(null);
     }
   };
 
@@ -450,11 +509,11 @@ export default function TeacherCommunicationPage() {
                       </div>
 
                       <div className="mt-3 pt-3 border-t border-[#f0f4f2] flex items-center justify-between text-xs text-[#607274]">
-                        <span className="font-mono font-bold bg-[#fff8ec] text-[#10292e] px-2 py-0.5 rounded border border-[#f3e5cb]">
+                        <span className="font-mono font-bold bg-[#fff8ec] text-[#10292e] px-2 py-0.5 rounded border border-[#f3e5cb] truncate max-w-[55%]">
                           {group.class_code}
                         </span>
-                        <span>
-                          {group.lessons?.length || 0} Lessons · {group.tasks?.length || 0} Tasks
+                        <span className="shrink-0">
+                          {group.courses?.length || 0} Courses · {group.lessons?.length || 0} Lessons · {group.tasks?.length || 0} Tasks
                         </span>
                       </div>
                     </div>
@@ -496,6 +555,28 @@ export default function TeacherCommunicationPage() {
 
                     {/* Class Section Navigation Tabs */}
                     <div className="flex items-center gap-2 mt-6 pt-2 pb-4 border-b border-[#e8eeea] overflow-x-auto">
+                      <button
+                        type="button"
+                        onClick={() => setClassSubTab("courses")}
+                        className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                          classSubTab === "courses"
+                            ? "bg-[#ffa11f] text-[#10292e] shadow-xs ring-2 ring-[#ffa11f]/30"
+                            : "bg-[#fafaf8] text-[#607274] hover:text-[#10292e] hover:bg-[#f0ede4] border border-[#e8eeea]"
+                        }`}
+                      >
+                        <Layers size={15} />
+                        <span>Class Courses</span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                            classSubTab === "courses"
+                              ? "bg-[#10292e] text-white"
+                              : "bg-[#e8eeea] text-[#607274]"
+                          }`}
+                        >
+                          {activeGroup.courses?.length || 0}
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setClassSubTab("lessons")}
@@ -562,6 +643,86 @@ export default function TeacherCommunicationPage() {
                         </span>
                       </button>
                     </div>
+
+                    {/* TAB 0: CLASS COURSES */}
+                    {classSubTab === "courses" && (
+                      <div className="mt-6 space-y-4">
+                        <div>
+                          <h3 className="text-base font-black text-[#10292e] flex items-center gap-2">
+                            <Layers size={18} className="text-[#118a80]" />
+                            <span>Class Courses ({activeGroup.courses?.length || 0})</span>
+                          </h3>
+                          <p className="text-xs text-[#607274] mt-0.5">
+                            Courses assigned exclusively to {activeGroup.name} by {activeGroup.teacher_name}.
+                          </p>
+                        </div>
+
+                        {!activeGroup.courses || activeGroup.courses.length === 0 ? (
+                          <div className="p-8 text-center bg-[#fafaf8] rounded-2xl border border-dashed border-[#ccd7d3]">
+                            <Layers className="mx-auto text-[#607274] mb-2" size={32} />
+                            <p className="text-sm font-bold text-[#10292e]">No class courses yet</p>
+                            <p className="text-xs text-[#607274] mt-1">
+                              When your teacher adds a course to this class group, it will appear right here.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            {activeGroup.courses.map((course) => (
+                              <div
+                                key={course._id}
+                                className="p-5 rounded-2xl border border-[#e8eeea] bg-[#fafaf8] space-y-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div>
+                                    <h4 className="text-base font-black text-[#10292e]">
+                                      {course.title}
+                                    </h4>
+                                    <p className="text-xs text-[#607274] mt-0.5">
+                                      {[course.subject, course.grade_level].filter(Boolean).join(" · ")}
+                                    </p>
+                                  </div>
+                                  <Link
+                                    href={`/courses/${encodeURIComponent(course._id)}`}
+                                    className="inline-flex items-center gap-1 rounded-xl bg-[#118a80] hover:bg-[#0e746b] text-white text-xs font-bold px-3.5 py-2"
+                                  >
+                                    <span>Open Course</span>
+                                    <ChevronRight size={13} />
+                                  </Link>
+                                </div>
+
+                                {course.lessons && course.lessons.length > 0 ? (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#e8eeea]">
+                                    {course.lessons.map((l) => (
+                                      <div
+                                        key={l._id}
+                                        className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#e8eeea] px-3 py-2.5 text-xs"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="font-bold text-[#10292e] truncate">{l.title}</p>
+                                          <p className="text-[10px] text-[#607274]">
+                                            {l.programming_language} · {l.duration_minutes}m
+                                          </p>
+                                        </div>
+                                        <Link
+                                          href={`/my-lessons/player?lessonId=${encodeURIComponent(l._id)}&courseId=${encodeURIComponent(course._id)}`}
+                                          className="shrink-0 rounded-lg bg-[#10292e] text-white px-2.5 py-1 text-[11px] font-bold hover:bg-[#1b434b]"
+                                        >
+                                          Start
+                                        </Link>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-xs text-[#8a999b] italic pt-1">
+                                    No published lessons in this course yet.
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* TAB 1: TEACHER LESSONS */}
                     {classSubTab === "lessons" && (
@@ -654,34 +815,97 @@ export default function TeacherCommunicationPage() {
                           </div>
                         ) : (
                           <div className="space-y-3">
-                            {activeGroup.tasks.map((task, idx) => (
-                              <div
-                                key={task._id || idx}
-                                className="p-4 rounded-2xl border border-[#e8eeea] bg-[#fafaf8] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                              >
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[10px] uppercase font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                      {task.status}
-                                    </span>
-                                    {task.due_date && (
-                                      <span className="flex items-center gap-1 text-[11px] text-[#607274]">
-                                        <Calendar size={12} />
-                                        Due {new Date(task.due_date).toLocaleDateString()}
-                                      </span>
-                                    )}
+                            {activeGroup.tasks.map((task, idx) => {
+                              const mySubmission = (task.submissions || []).find(
+                                (s) => user?._id && String(s.student_id) === String(user._id),
+                              );
+                              return (
+                                <div
+                                  key={task._id || idx}
+                                  className="p-4 rounded-2xl border border-[#e8eeea] bg-[#fafaf8] space-y-3"
+                                >
+                                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                                    <div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span
+                                          className={`text-[10px] uppercase font-extrabold px-2 py-0.5 rounded ${
+                                            mySubmission || task.status === "completed"
+                                              ? "bg-emerald-100 text-emerald-800"
+                                              : "bg-[#fff3db] text-[#a96310]"
+                                          }`}
+                                        >
+                                          {mySubmission ? "Submitted" : task.status}
+                                        </span>
+                                        {task.due_date && (
+                                          <span className="flex items-center gap-1 text-[11px] text-[#607274]">
+                                            <Calendar size={12} />
+                                            Due {new Date(task.due_date).toLocaleDateString()}
+                                          </span>
+                                        )}
+                                        {task.lesson_id && task.lesson_title && (
+                                          <Link
+                                            href={`/my-lessons/player?lessonId=${encodeURIComponent(task.lesson_id)}`}
+                                            className="text-[11px] font-bold text-[#118a80] hover:underline"
+                                          >
+                                            Lesson: {task.lesson_title}
+                                          </Link>
+                                        )}
+                                      </div>
+                                      <h4 className="text-sm font-bold text-[#10292e] mt-1.5">
+                                        {task.title}
+                                      </h4>
+                                      {task.description && (
+                                        <p className="text-xs text-[#607274] mt-1 leading-relaxed whitespace-pre-wrap">
+                                          {task.description}
+                                        </p>
+                                      )}
+                                    </div>
                                   </div>
-                                  <h4 className="text-sm font-bold text-[#10292e] mt-1.5">
-                                    {task.title}
-                                  </h4>
-                                  {task.description && (
-                                    <p className="text-xs text-[#607274] mt-1 leading-relaxed">
-                                      {task.description}
-                                    </p>
+
+                                  {mySubmission ? (
+                                    <div className="rounded-xl bg-[#e6f5f2] border border-[#d2ede7] px-3 py-2 text-xs text-[#10292e] flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5 font-bold text-[#118a80]">
+                                        <CheckCircle2 size={14} />
+                                        Submitted {new Date(mySubmission.submitted_at).toLocaleDateString()}
+                                      </span>
+                                      {mySubmission.response_text && (
+                                        <span className="text-[11px] text-[#607274] truncate max-w-xs">
+                                          {mySubmission.response_text}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[#e8eeea]">
+                                      <input
+                                        type="text"
+                                        value={taskResponses[task._id] || ""}
+                                        onChange={(e) =>
+                                          setTaskResponses((prev) => ({
+                                            ...prev,
+                                            [task._id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="Add your answer, code note, or link (optional)..."
+                                        className="flex-1 rounded-xl border border-[#e8eeea] bg-white px-3 py-2 text-xs text-[#10292e] focus:outline-none focus:border-[#ffa11f]"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={submittingTaskId === task._id}
+                                        onClick={() => handleSubmitGroupTask(task._id)}
+                                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#118a80] hover:bg-[#0e746b] disabled:opacity-60 text-white text-xs font-extrabold px-4 py-2 cursor-pointer shrink-0"
+                                      >
+                                        {submittingTaskId === task._id ? (
+                                          <Loader2 size={13} className="animate-spin" />
+                                        ) : (
+                                          <CheckCircle2 size={13} />
+                                        )}
+                                        <span>Submit Task</span>
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>

@@ -1,5 +1,13 @@
 import { prepareLessonWhiteboards } from "../Whiteboard/prepareLessonWhiteboards.js";
 
+/** Normalize FastAPI or Mongo lesson review states to canonical uppercase tokens. */
+export function normalizeLessonState(raw) {
+  const value = typeof raw === "string" ? raw.trim().toUpperCase().replace(/\s+/g, "_") : "";
+  if (value === "APPROVED" || value === "PUBLISHED") return "APPROVED";
+  if (value === "REJECTED") return "REJECTED";
+  return "AWAITING_REVIEW";
+}
+
 /** Normalize any FastAPI audio URL or filename into a relative /api/v1/audio/<filename> path. */
 export function normalizeAudioUrl(url) {
   if (!url || typeof url !== "string") return null;
@@ -87,7 +95,9 @@ export function normalizeAiLessonToDocument(
   );
 
   const existingVersions = Array.isArray(existingDoc?.versions)
-    ? existingDoc.versions
+    ? existingDoc.versions.map((v) =>
+        v && typeof v === "object" ? { ...v, state: normalizeLessonState(v.state) } : v,
+      )
     : [];
   const highestExistingNo = existingVersions.reduce(
     (max, v) => Math.max(max, Number(v?.version_no || 0)),
@@ -98,7 +108,7 @@ export function normalizeAiLessonToDocument(
       ? highestExistingNo + 1
       : Number(aiLesson.current_version_no || highestExistingNo || 1);
 
-  const state = aiLesson.current_state || "AWAITING_REVIEW";
+  const state = normalizeLessonState(aiLesson.current_state);
   const nextVersion = {
     version_no: versionNo,
     state,
@@ -181,10 +191,10 @@ export function normalizeAiLessonToDocument(
       existingDoc?.module_id ??
       null,
     created_by:
-      aiLesson.created_by ??
-      spec.created_by ??
-      fallbackMeta.created_by ??
-      existingDoc?.created_by ??
+      existingDoc?.created_by ||
+      fallbackMeta.created_by ||
+      aiLesson.created_by ||
+      spec.created_by ||
       null,
     status:
       existingDoc?.status ||
@@ -217,10 +227,11 @@ export function withClientLessonIds(doc) {
     ...doc,
     ...(idStr ? { _id: doc._id || idStr } : {}),
     ...(lessonId ? { lesson_id: lessonId } : {}),
-    current_state:
+    current_state: normalizeLessonState(
       doc.current_state ||
-      currentVersion?.state ||
-      (doc.approved_version_no != null ? "APPROVED" : "AWAITING_REVIEW"),
+        currentVersion?.state ||
+        (doc.approved_version_no != null ? "APPROVED" : "AWAITING_REVIEW"),
+    ),
     versions_count: doc.versions_count ?? (versions.length || 1),
   };
 }

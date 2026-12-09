@@ -701,6 +701,101 @@ class StudentsService {
       challenges,
     };
   }
+
+  async getNotificationsSummary(studentId) {
+    const student = await studentsRepository.findById(studentId);
+    if (!student) {
+      const error = new Error('Student not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const receivedIds = (student.friend_requests_received || [])
+      .map((id) => (ObjectId.isValid(String(id)) ? new ObjectId(String(id)) : null))
+      .filter(Boolean);
+
+    const [friendRequests, unreadMessagesRaw] = await Promise.all([
+      receivedIds.length
+        ? db
+            .collection('students')
+            .find(
+              { _id: { $in: receivedIds } },
+              {
+                projection: {
+                  _id: 1,
+                  first_name: 1,
+                  last_name: 1,
+                  student_code: 1,
+                  grade_level: 1,
+                  profile_image: 1,
+                },
+              },
+            )
+            .toArray()
+        : Promise.resolve([]),
+      db
+        .collection('messages')
+        .find({ receiver_id: student._id, read: false })
+        .sort({ created_at: -1 })
+        .limit(50)
+        .toArray(),
+    ]);
+
+    const senderIds = [
+      ...new Set(
+        unreadMessagesRaw
+          .map((m) => (m.sender_id && ObjectId.isValid(String(m.sender_id)) ? new ObjectId(String(m.sender_id)) : null))
+          .filter(Boolean)
+          .map(String),
+      ),
+    ].map((id) => new ObjectId(id));
+
+    const senders = senderIds.length
+      ? await db
+          .collection('students')
+          .find(
+            { _id: { $in: senderIds } },
+            { projection: { _id: 1, first_name: 1, last_name: 1, student_code: 1, profile_image: 1 } },
+          )
+          .toArray()
+      : [];
+    const senderMap = new Map(senders.map((s) => [String(s._id), s]));
+
+    const latestBySender = new Map();
+    for (const msg of unreadMessagesRaw) {
+      const sId = msg.sender_id ? String(msg.sender_id) : '';
+      if (!sId || latestBySender.has(sId)) continue;
+      const sender = senderMap.get(sId);
+      latestBySender.set(sId, {
+        _id: String(msg._id),
+        sender_id: sId,
+        sender_name: sender
+          ? `${sender.first_name || ''} ${sender.last_name || ''}`.trim() || 'Classmate'
+          : 'Classmate',
+        student_code: sender?.student_code || null,
+        message: msg.message || '',
+        created_at: msg.created_at || null,
+      });
+      if (latestBySender.size >= 5) break;
+    }
+
+    const friendRequestsCount = friendRequests.length;
+    const unreadMessagesCount = unreadMessagesRaw.length;
+
+    return {
+      friend_requests_count: friendRequestsCount,
+      unread_messages_count: unreadMessagesCount,
+      total_notifications: friendRequestsCount + unreadMessagesCount,
+      friend_requests: friendRequests.map((f) => ({
+        _id: String(f._id),
+        name: `${f.first_name || ''} ${f.last_name || ''}`.trim() || 'Student',
+        student_code: f.student_code || null,
+        grade_level: f.grade_level || null,
+        profile_image: f.profile_image || null,
+      })),
+      unread_messages: [...latestBySender.values()],
+    };
+  }
 }
 
 export default new StudentsService();

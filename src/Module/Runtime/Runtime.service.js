@@ -208,19 +208,36 @@ class RuntimeService {
       { upsert: true },
     );
 
+    const profile = sanitizeStudentProfile(student);
+    const mergedStudent = remoteSession?.student
+      ? {
+          ...profile,
+          ...remoteSession.student,
+          archetype: remoteSession.student.archetype || profile?.archetype || null,
+        }
+      : profile;
+    const remoteWrapper = remoteSession?.personalized_wrapper;
+
     return {
       session_id: sessionId,
       lesson_id: String(lesson?._id || lessonId),
       ai_lesson_id: remoteLessonId,
       lesson_title: sessionDoc.lesson_title,
-      student: remoteSession?.student || sanitizeStudentProfile(student),
-      personalized_wrapper: remoteSession?.personalized_wrapper || {
-        prefix_audio_text: greeting,
-        suffix_audio_text: null,
-        student_name: firstName,
-        streak,
-        struggling_concepts_addressed: [],
-      },
+      student: mergedStudent,
+      personalized_wrapper: remoteWrapper
+        ? {
+            ...remoteWrapper,
+            struggling_concepts_addressed: Array.isArray(remoteWrapper.struggling_concepts_addressed)
+              ? remoteWrapper.struggling_concepts_addressed
+              : [],
+          }
+        : {
+            prefix_audio_text: greeting,
+            suffix_audio_text: null,
+            student_name: firstName,
+            streak,
+            struggling_concepts_addressed: [],
+          },
       total_segments: remoteSession?.total_segments || version?.segments?.length || sections.length || 1,
       est_duration_minutes: remoteSession?.est_duration_minutes || lesson?.target_duration_minutes || 15,
       segmentation: remoteSession?.segmentation || lesson?.segmentation || null,
@@ -279,40 +296,53 @@ class RuntimeService {
     const segmentIdx = version?.segments?.findIndex((s) => Number(s.order_in_lesson) === segOrderNum) ?? -1;
     const segment = segmentIdx >= 0 ? version.segments[segmentIdx] : version?.segments?.[segOrderNum - 1];
 
+    const usePersonalized = body.use_personalized ?? true;
     const cachedUrl = normalizeAudioUrl(section?.whiteboard?.audio_url || segment?.audio_url);
-    if (cachedUrl && !body.force_regenerate) {
-      return {
-        segment_order: segOrderNum,
-        core_text: segment?.narration_text || section?.whiteboard?.narration || "",
-        core_audio_url: cachedUrl,
-        core_cached: true,
-        core_provider: body.provider || "elevenlabs",
-        prefix_text: null,
-        prefix_audio_url: null,
-        suffix_text: null,
-        suffix_audio_url: null,
-      };
+    const cachedBundle = cachedUrl
+      ? {
+          segment_order: segOrderNum,
+          core_text: segment?.narration_text || section?.whiteboard?.narration || "",
+          core_audio_url: cachedUrl,
+          core_cached: true,
+          core_provider: body.provider || "elevenlabs",
+          prefix_text: null,
+          prefix_audio_url: null,
+          suffix_text: null,
+          suffix_audio_url: null,
+        }
+      : null;
+
+    if (cachedBundle && !body.force_regenerate && (!usePersonalized || !isAiBackendConfigured())) {
+      return cachedBundle;
     }
 
     if (!isAiBackendConfigured()) {
       throw httpError(503, "AI voice service is not configured and no cached narration audio exists for this section.");
     }
 
-    const bundle = await aiJsonRequest(
-      `/api/v1/runtime/lessons/${encodeURIComponent(remoteLessonId)}/segments/${segOrderNum}/audio`,
-      {
-        method: "POST",
-        body: {
-          student_id: remoteStudentId,
-          provider: body.provider || "elevenlabs",
-          ...(body.voice_name ? { voice_name: body.voice_name } : {}),
-          speaking_rate: body.speaking_rate ?? 1.0,
-          use_personalized: body.use_personalized ?? true,
+    let bundle;
+    try {
+      bundle = await aiJsonRequest(
+        `/api/v1/runtime/lessons/${encodeURIComponent(remoteLessonId)}/segments/${segOrderNum}/audio`,
+        {
+          method: "POST",
+          body: {
+            student_id: remoteStudentId,
+            provider: body.provider || "elevenlabs",
+            ...(body.voice_name ? { voice_name: body.voice_name } : {}),
+            speaking_rate: body.speaking_rate ?? 1.0,
+            use_personalized: usePersonalized,
+          },
+          authHeader,
+          fetchImpl,
         },
-        authHeader,
-        fetchImpl,
-      },
-    );
+      );
+    } catch (err) {
+      if (cachedBundle && !body.force_regenerate) {
+        return cachedBundle;
+      }
+      throw err;
+    }
 
     const normalizedCoreUrl = normalizeAudioUrl(bundle?.core_audio_url);
     if (normalizedCoreUrl && lesson?._id && Array.isArray(lesson.versions) && version?.version_no != null) {
@@ -341,6 +371,9 @@ class RuntimeService {
 
     return {
       ...bundle,
+      prefix_text: bundle?.prefix_text ?? null,
+      core_text: bundle?.core_text ?? segment?.narration_text ?? section?.whiteboard?.narration ?? "",
+      suffix_text: bundle?.suffix_text ?? null,
       core_audio_url: normalizedCoreUrl,
       prefix_audio_url: normalizeAudioUrl(bundle?.prefix_audio_url),
       suffix_audio_url: normalizeAudioUrl(bundle?.suffix_audio_url),
@@ -354,6 +387,7 @@ class RuntimeService {
     const remoteStudentId = this._remoteStudentId(student, body.student_id || authUser?._id);
     const selected = body.selected_option ?? body.selected_answer ?? body.student_answer_text ?? "";
     const sectionOrder = Number(body.section_order || 1);
+    const currentSegmentOrder = Number(body.current_segment_order || sectionOrder);
 
     let evaluation = null;
     if (isAiBackendConfigured()) {
@@ -366,6 +400,7 @@ class RuntimeService {
               session_id: body.session_id,
               student_id: remoteStudentId,
               section_order: sectionOrder,
+              current_segment_order: currentSegmentOrder,
               selected_option: selected,
               selected_answer: selected,
             },
@@ -631,6 +666,9 @@ class RuntimeService {
             body: {
               session_id: body.session_id,
               student_id: remoteStudentId,
+              ...(body.current_segment_order != null
+                ? { current_segment_order: Number(body.current_segment_order) }
+                : {}),
             },
             authHeader,
             fetchImpl,

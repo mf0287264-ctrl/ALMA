@@ -22,6 +22,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import api from "@/services/api";
+import { emitNotificationsUpdated } from "@/lib/notifications-events";
 import { toast } from "sonner";
 import { getProfileImageUrl } from "@/app/_Context/AuthContext";
 
@@ -151,6 +152,7 @@ export default function FriendsPopover({
         toast.success("Friend request sent!");
         setSearchState((state) => ({ ...state, results: state.results.map((student) => student._id === targetId ? { ...student, friendship_status: "sent" } : student) }));
         fetchFriendsData();
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -167,6 +169,7 @@ export default function FriendsPopover({
       if (res.data?.success) {
         toast.success("Friend request accepted!");
         fetchFriendsData();
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -183,6 +186,7 @@ export default function FriendsPopover({
       if (res.data?.success) {
         toast.info("Friend request removed");
         fetchFriendsData();
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };

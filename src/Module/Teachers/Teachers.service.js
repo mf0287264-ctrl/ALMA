@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from '../../Utils/argon2.util.js';
 import authService from '../Auth/Auth.service.js';
 import sessions from '../Auth/AuthSessions.repository.js';
 import { isPublishedLesson } from '../../Whiteboard/lessonSummary.js';
+import { normalizeLessonState } from '../../Utils/aiNormalizer.js';
 
 class TeachersService {
   async createTeacher(data) {
@@ -205,7 +206,7 @@ class TeachersService {
     const getLessonState = (l) => {
       const versions = Array.isArray(l.versions) ? l.versions : [];
       const curr = versions.find((v) => v?.version_no === l.current_version_no) || versions[versions.length - 1];
-      return l.current_state || curr?.state || (isPublishedLesson(l) ? 'APPROVED' : 'AWAITING_REVIEW');
+      return normalizeLessonState(l.current_state || curr?.state || (isPublishedLesson(l) ? 'APPROVED' : 'AWAITING_REVIEW'));
     };
 
     const awaitingReviewLessons = lessons.filter((l) => getLessonState(l) === 'AWAITING_REVIEW');

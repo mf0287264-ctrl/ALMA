@@ -9,7 +9,8 @@ import {
   updateParentSchema,
   loginParentSchema,
   linkChildSchema,
-  sendMessageSchema
+  sendMessageSchema,
+  cheerChildSchema
 } from '../../Validation/Parent.validation.js';
 
 const router = express.Router();
@@ -26,16 +27,18 @@ router.post('/profile-picture', authenticate, requireRole('parent'), multerUploa
 router.post('/', validate(createParentSchema), parentsController.create);
 router.post('/login', validate(loginParentSchema), parentsController.login);
 
-// Authenticated: parent profile & children (strictly restricted to parents)
+// Authenticated: parent profile, dashboard summary & children (strictly restricted to parents)
 router.get('/profile', authenticate, requireRole('parent'), parentsController.getProfile);
 router.put('/profile', authenticate, requireRole('parent'), validate(updateParentSchema), parentsController.update);
+router.get('/dashboard-summary', authenticate, requireRole('parent'), parentsController.getDashboardSummary);
 router.get('/children', authenticate, requireRole('parent'), parentsController.getChildren);
 
-// Authenticated: Link & Unlink child & view child progress
+// Authenticated: Link & Unlink child & view child progress & cheers
 router.post('/link-child', authenticate, requireRole('parent'), validate(linkChildSchema), parentsController.linkChild);
 router.post('/unlink-child', authenticate, requireRole('parent'), parentsController.unlinkChild);
 router.delete('/child/:childId', authenticate, requireRole('parent'), parentsController.unlinkChild);
 router.get('/child/:childId/progress', authenticate, requireRole('parent'), parentsController.getChildProgress);
+router.post('/child/:childId/cheer', authenticate, requireRole('parent'), validate(cheerChildSchema), parentsController.sendCheer);
 
 // Authenticated: Messages to teachers
 router.post('/messages', authenticate, requireRole('parent'), validate(sendMessageSchema), parentsController.sendMessage);

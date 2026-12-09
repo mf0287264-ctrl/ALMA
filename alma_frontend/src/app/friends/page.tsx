@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import api from "@/services/api";
+import { emitNotificationsUpdated } from "@/lib/notifications-events";
 import {
   Users,
   Search,
@@ -100,6 +101,7 @@ export default function FriendsSearchPage() {
           prev.map((s) => (s._id === targetId ? { ...s, friendship_status: "sent" } : s))
         );
         fetchFriendsAndRequests();
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -117,6 +119,7 @@ export default function FriendsSearchPage() {
         toast.success("Friend request accepted!");
         fetchFriendsAndRequests();
         fetchStudents(searchQuery);
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -134,6 +137,7 @@ export default function FriendsSearchPage() {
         toast.info("Friend request removed");
         fetchFriendsAndRequests();
         fetchStudents(searchQuery);
+        emitNotificationsUpdated();
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };

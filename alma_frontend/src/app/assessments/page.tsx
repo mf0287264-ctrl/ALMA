@@ -2,11 +2,11 @@
 
 import { deferRequest } from "@/lib/defer-request";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
 import api from "@/services/api";
-import { BookOpen, CheckCircle2, Clock, Loader2, AlertCircle } from "lucide-react";
+import { BookOpen, CheckCircle2, FileCheck, Loader2, AlertCircle } from "lucide-react";
 
 interface AssessmentQuestion {
   _id: string;
@@ -26,6 +26,8 @@ interface AssessmentItem {
   course_title?: string;
   module_id?: string;
   module_title?: string;
+  lesson_id?: string;
+  lesson_title?: string;
   questions?: AssessmentQuestion[];
   total_points: number;
   passing_score: number;
@@ -34,8 +36,27 @@ interface AssessmentItem {
   passed?: boolean | null;
 }
 
+interface CourseItem {
+  _id: string;
+  title: string;
+  subject?: string;
+  grade_level?: string;
+  status?: string;
+  is_enrolled?: boolean;
+}
+
+interface CourseAssessmentGroup {
+  course_id: string | null;
+  course_title: string;
+  subject?: string;
+  grade_level?: string;
+  totalCount: number;
+  items: AssessmentItem[];
+}
+
 export default function AssessmentsCatalogPage() {
   const [assessments, setAssessments] = useState<AssessmentItem[]>([]);
+  const [enrolledCourses, setEnrolledCourses] = useState<CourseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"All" | "Available" | "Completed">("All");
@@ -44,9 +65,17 @@ export default function AssessmentsCatalogPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get("/assessments");
-      const list: AssessmentItem[] = res.data?.data || [];
+      const [assRes, coursesRes] = await Promise.all([
+        api.get("/assessments"),
+        api.get("/courses"),
+      ]);
+      const list: AssessmentItem[] = assRes.data?.data || [];
+      const allCourses: CourseItem[] = coursesRes.data?.data || [];
+      const enrolled = allCourses.filter(
+        (c) => c.is_enrolled && (!c.status || c.status === "published")
+      );
       setAssessments(list);
+      setEnrolledCourses(enrolled);
     } catch (err: unknown) {
       console.error("Failed to load assessments:", err);
       setError("Could not load assessments from database. Please check your connection.");
@@ -64,11 +93,47 @@ export default function AssessmentsCatalogPage() {
   const totalCompleted = assessments.filter((a) => a.status === "completed").length;
   const totalAvailable = assessments.filter((a) => a.status !== "completed").length;
 
-  const filtered = assessments.filter((a) => {
-    if (filter === "Available") return a.status !== "completed";
-    if (filter === "Completed") return a.status === "completed";
-    return true;
-  });
+  const courseGroups = useMemo<CourseAssessmentGroup[]>(() => {
+    const groupsMap = new Map<string, CourseAssessmentGroup>();
+
+    enrolledCourses.forEach((course) => {
+      const key = String(course._id);
+      groupsMap.set(key, {
+        course_id: key,
+        course_title: course.title,
+        subject: course.subject,
+        grade_level: course.grade_level,
+        totalCount: 0,
+        items: [],
+      });
+    });
+
+    assessments.forEach((item) => {
+      const key = item.course_id ? String(item.course_id) : `title:${item.course_title || "Platform Course"}`;
+      let group = groupsMap.get(key);
+      if (!group) {
+        group = {
+          course_id: item.course_id ? String(item.course_id) : null,
+          course_title: item.course_title || "Platform Course",
+          totalCount: 0,
+          items: [],
+        };
+        groupsMap.set(key, group);
+      }
+      group.totalCount += 1;
+      const matches =
+        filter === "Available"
+          ? item.status !== "completed"
+          : filter === "Completed"
+            ? item.status === "completed"
+            : true;
+      if (matches) {
+        group.items.push(item);
+      }
+    });
+
+    return Array.from(groupsMap.values());
+  }, [enrolledCourses, assessments, filter]);
 
   return (
     <div className="w-full min-h-screen flex bg-[#fff8ec]">
@@ -81,7 +146,7 @@ export default function AssessmentsCatalogPage() {
             Assessments
           </h1>
           <p className="text-xs sm:text-sm text-[#607274] mt-1 font-medium">
-            Course checkpoints, module tests, and exams connected to your learning paths.
+            Course checkpoints, module tests, and exams organized by your enrolled courses.
           </p>
         </div>
 
@@ -116,18 +181,16 @@ export default function AssessmentsCatalogPage() {
                   {totalAvailable}
                 </div>
                 <div className="font-bold text-sm text-[#10292e]">Available Assessments</div>
-                <div className="text-xs text-[#8a999b] mt-0.5">published in database</div>
+                <div className="text-xs text-[#8a999b] mt-0.5">published in your courses</div>
               </div>
 
               <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs">
                 <div className="text-3xl sm:text-4xl font-black text-[#ffa11f] mb-1">
-                  {assessments.length > 0
-                    ? `${Math.round((totalAvailable / assessments.length) * 100)}%`
-                    : "0%"}
+                  {totalCompleted}
                 </div>
-                <div className="font-bold text-sm text-[#10292e]">Published Rate</div>
+                <div className="font-bold text-sm text-[#10292e]">Completed Assessments</div>
                 <div className="text-xs text-[#8a999b] mt-0.5">
-                  {totalAvailable} of {assessments.length} published
+                  {totalCompleted} of {assessments.length} completed
                 </div>
               </div>
 
@@ -174,11 +237,11 @@ export default function AssessmentsCatalogPage() {
               </button>
             </div>
 
-            {/* Assessment Cards List */}
-            {filtered.length === 0 ? (
+            {/* Courses & Their Assessments */}
+            {courseGroups.length === 0 ? (
               <div className="p-12 bg-white rounded-3xl border border-[#e8eeea] text-center max-w-md mx-auto">
                 <BookOpen className="w-12 h-12 text-[#8a999b] mx-auto mb-3 opacity-60" />
-                <h3 className="font-extrabold text-base text-[#10292e]">No assessments available</h3>
+                <h3 className="font-extrabold text-base text-[#10292e]">No courses enrolled yet</h3>
                 <p className="text-xs text-[#607274] mt-1 mb-4">
                   Enroll in a course from our catalog to unlock its module checkpoints and exams.
                 </p>
@@ -190,59 +253,127 @@ export default function AssessmentsCatalogPage() {
                 </Link>
               </div>
             ) : (
-              <div className="space-y-4">
-                {filtered.map((item) => (
-                  <div
-                    key={item._id}
-                    className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e8eeea] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:shadow-md transition-shadow"
+              <div className="space-y-6">
+                {courseGroups.map((group) => (
+                  <section
+                    key={group.course_id || group.course_title}
+                    className="bg-white rounded-3xl p-5 sm:p-6 border border-[#e8eeea] shadow-xs space-y-4"
                   >
-                    <div className="flex items-center gap-4">
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center font-black text-lg shrink-0 shadow-2xs ${
-                        item.status === "completed" ? "bg-[#118a80] text-white" : "bg-[#ffa11f] text-[#10292e]"
-                      }`}>
-                        A
+                    {/* Course Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#f0f4f2]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-[#e6f5f2] text-[#118a80] flex items-center justify-center shrink-0">
+                          <BookOpen className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          {group.course_id ? (
+                            <Link
+                              href={`/courses/${group.course_id}`}
+                              className="font-extrabold text-lg text-[#10292e] hover:text-[#118a80] hover:underline truncate block"
+                            >
+                              {group.course_title}
+                            </Link>
+                          ) : (
+                            <h2 className="font-extrabold text-lg text-[#10292e] truncate">
+                              {group.course_title}
+                            </h2>
+                          )}
+                          {(group.subject || group.grade_level) && (
+                            <p className="text-xs text-[#8a999b] font-medium">
+                              {[group.subject, group.grade_level].filter(Boolean).join(" · ")}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
-                      <div>
-                        <h3 className="font-extrabold text-base text-[#10292e]">
-                          {item.title}
-                        </h3>
-                        <div className="text-xs text-[#118a80] font-semibold mt-0.5">
-                          {item.course_title || "Course"} {item.module_title ? `· ${item.module_title}` : ""}
-                        </div>
-                        <div className="text-xs text-[#8a999b] mt-0.5 flex items-center gap-2">
-                          <span>{item.questions?.length || 0} questions</span>
-                          <span>·</span>
-                          <span>{item.total_points || 100} pts</span>
-                          <span>·</span>
-                          <span>pass score {item.passing_score || 60}</span>
-                        </div>
-                      </div>
+                      <span
+                        className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
+                          group.totalCount > 0
+                            ? "bg-[#fff5e6] text-[#a96310]"
+                            : "bg-[#f4f6f5] text-[#8a999b]"
+                        }`}
+                      >
+                        {group.totalCount === 0
+                          ? "No assessments yet"
+                          : `${group.totalCount} ${group.totalCount === 1 ? "assessment" : "assessments"}`}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-3 self-end sm:self-center">
-                      {item.status === "completed" ? (
-                        <>
-                          <span className="bg-[#e6f5f2] text-[#118a80] text-xs font-semibold px-3 py-1 rounded-full">
-                            {item.passed ? "Passed" : "Completed"} · {item.user_score ?? 100}%
-                          </span>
-                          <Link
-                            href={`/assessments/${item._id}/result`}
-                            className="px-5 py-2 rounded-full border border-[#10292e] text-[#10292e] hover:bg-[#10292e] hover:text-white text-xs font-bold transition-colors shadow-2xs"
+                    {/* Assessments inside this course */}
+                    {group.items.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-[#e8eeea] bg-[#fafaf8] px-4 py-5 text-center text-xs text-[#8a999b] font-medium">
+                        {group.totalCount === 0
+                          ? "No published assessments for this course yet."
+                          : `No ${filter.toLowerCase()} assessments in this course.`}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {group.items.map((item) => (
+                          <div
+                            key={item._id}
+                            className="bg-[#fafaf8] rounded-2xl p-4 sm:p-5 border border-[#f0f0eb] flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-[#ffa11f]/60 transition-colors"
                           >
-                            View Result
-                          </Link>
-                        </>
-                      ) : (
-                        <Link
-                          href={`/assessments/${item._id}/instructions`}
-                          className="px-6 py-2.5 rounded-full bg-[#ffa11f] hover:bg-[#ff9400] text-[#10292e] text-xs font-extrabold shadow-xs transition-colors"
-                        >
-                          Start Assessment &rarr;
-                        </Link>
-                      )}
-                    </div>
-                  </div>
+                            <div className="flex items-center gap-4 min-w-0">
+                              <div
+                                className={`w-11 h-11 rounded-full flex items-center justify-center font-black text-base shrink-0 shadow-2xs ${
+                                  item.status === "completed"
+                                    ? "bg-[#118a80] text-white"
+                                    : "bg-[#ffa11f] text-[#10292e]"
+                                }`}
+                              >
+                                {item.status === "completed" ? (
+                                  <CheckCircle2 className="w-5 h-5" />
+                                ) : (
+                                  <FileCheck className="w-5 h-5" />
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <h3 className="font-extrabold text-base text-[#10292e] truncate">
+                                  {item.title}
+                                </h3>
+                                {(item.module_title || item.lesson_title) && (
+                                  <div className="text-xs text-[#118a80] font-semibold mt-0.5 truncate">
+                                    {[item.module_title, item.lesson_title].filter(Boolean).join(" · ")}
+                                  </div>
+                                )}
+                                <div className="text-xs text-[#8a999b] mt-0.5 flex flex-wrap items-center gap-2">
+                                  <span>{item.questions?.length || 0} questions</span>
+                                  <span>·</span>
+                                  <span>{item.total_points || 100} pts</span>
+                                  <span>·</span>
+                                  <span>pass score {item.passing_score || 60}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 self-end sm:self-center shrink-0">
+                              {item.status === "completed" ? (
+                                <>
+                                  <span className="bg-[#e6f5f2] text-[#118a80] text-xs font-semibold px-3 py-1 rounded-full">
+                                    {item.passed ? "Passed" : "Completed"} · {item.user_score ?? 100}%
+                                  </span>
+                                  <Link
+                                    href={`/assessments/${item._id}/result`}
+                                    className="px-5 py-2 rounded-full border border-[#10292e] text-[#10292e] hover:bg-[#10292e] hover:text-white text-xs font-bold transition-colors shadow-2xs"
+                                  >
+                                    View Result
+                                  </Link>
+                                </>
+                              ) : (
+                                <Link
+                                  href={`/assessments/${item._id}/instructions`}
+                                  className="px-6 py-2.5 rounded-full bg-[#ffa11f] hover:bg-[#ff9400] text-[#10292e] text-xs font-extrabold shadow-xs transition-colors"
+                                >
+                                  Start Assessment &rarr;
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
                 ))}
               </div>
             )}

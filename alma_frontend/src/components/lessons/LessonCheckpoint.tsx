@@ -10,6 +10,8 @@ export interface CheckpointEvalResult {
   explanation?: string;
   detected_misconception?: string | null;
   feedback_message?: string;
+  action?: string;
+  current_streak?: number;
   remediation_blocks?: LessonBlock[] | null;
 }
 
@@ -47,15 +49,22 @@ export default function LessonCheckpoint({
         if (evalResult) {
           if (evalResult.is_correct) {
             setResult("correct");
-            setAiFeedback(evalResult.explanation || evalResult.feedback_message || null);
+            setAiFeedback(evalResult.feedback_message || evalResult.explanation || null);
             onPass(selected);
           } else {
             setResult("incorrect");
-            setAiFeedback(evalResult.detected_misconception || evalResult.feedback_message || null);
+            setAiFeedback(evalResult.feedback_message || evalResult.detected_misconception || null);
+            const shouldRouteToRemediation = evalResult.action === "ROUTE_TO_REMEDIATION";
             if (Array.isArray(evalResult.remediation_blocks) && evalResult.remediation_blocks.length) {
               setAiRemediation(evalResult.remediation_blocks);
+            } else if (shouldRouteToRemediation) {
+              setAiRemediation(null);
             }
-            setHint(true);
+            if (shouldRouteToRemediation || evalResult.remediation_blocks?.length) {
+              setHint(true);
+            } else {
+              setHint(true);
+            }
           }
           return;
         }
@@ -176,7 +185,7 @@ export default function LessonCheckpoint({
           </p>
           <p className="whitespace-pre-line text-sm leading-7 text-[#607274]">
             {passed
-              ? check.explanation
+              ? aiFeedback || check.explanation
               : feedback ||
                 "Review the worked example below. Follow each step in order, then compare the result with your chosen answer."}
           </p>

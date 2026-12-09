@@ -1,37 +1,52 @@
 "use client";
 
-import type { LinkedChildSummary, ParentAchievement } from "@/types/Parent.type";
-
+import type {
+  ChildProgress,
+  LinkedChildSummary,
+  ParentAchievement,
+  ParentCheer,
+} from "@/types/Parent.type";
 import { deferRequest } from "@/lib/defer-request";
+import { apiError } from "@/lib/api-error";
 
 import React, { useEffect, useState } from "react";
 import api from "@/services/api";
 import { toast } from "sonner";
-import { Trophy, Flame, Sparkles, Send } from "lucide-react";
+import { Trophy, Flame, Sparkles, Award, Zap, Heart } from "lucide-react";
 
 interface AchievementItem {
   _id?: string;
   title: string;
   description?: string;
   badge_icon?: string;
+  badge_color?: string;
   category: string;
-  awarded_at: string;
+  awarded_label: string;
 }
 
 export default function ParentAchievementsPage() {
   const [children, setChildren] = useState<LinkedChildSummary[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
   const [achievements, setAchievements] = useState<AchievementItem[]>([]);
+  const [cheers, setCheers] = useState<ParentCheer[]>([]);
+  const [cheerMessage, setCheerMessage] = useState("");
   const [stats, setStats] = useState({ earned: 0, current_streak: 0, longest_streak: 0 });
   const [sendingWellDone, setSendingWellDone] = useState(false);
 
   const loadChildren = async () => {
     try {
       const res = await api.get("/parents/children");
-      const kids = Array.isArray(res.data?.data) ? res.data.data : [];
+      const kids: LinkedChildSummary[] = Array.isArray(res.data?.data) ? res.data.data : [];
       setChildren(kids);
       if (kids.length > 0) {
-        setSelectedChildId(kids[0]._id || kids[0].student_id);
+        const requestedId =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("childId")
+            : null;
+        const matched = requestedId
+          ? kids.find((k) => (k._id || k.student_id) === requestedId)
+          : null;
+        setSelectedChildId(matched ? matched._id || matched.student_id : kids[0]._id || kids[0].student_id);
       }
     } catch {
       setChildren([]);
@@ -40,29 +55,33 @@ export default function ParentAchievementsPage() {
 
   const loadAchievements = async (cid: string) => {
     try {
-      const res = await api.get(`/parents/child/${cid}/progress`);
+      const res = await api.get<{ data?: ChildProgress }>(`/parents/child/${cid}/progress`);
       const childData = res.data?.data;
       if (childData) {
+        const list = Array.isArray(childData.achievements) ? childData.achievements : [];
         setStats({
-          earned: (childData.achievements || []).length || 0,
+          earned: list.length,
           current_streak: childData.current_streak ?? 0,
           longest_streak: childData.longest_streak ?? 0,
         });
 
-        if (Array.isArray(childData.achievements) && childData.achievements.length > 0) {
-          const mapped = childData.achievements.map((a: ParentAchievement) => ({
+        setAchievements(
+          list.map((a: ParentAchievement) => ({
             ...a,
-            awarded_at: a.awarded_at
-              ? new Date(a.awarded_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+            awarded_label: a.awarded_at
+              ? new Date(a.awarded_at).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })
               : "Recent",
-          }));
-          setAchievements(mapped);
-        } else {
-          setAchievements([]);
-        }
+          }))
+        );
+        setCheers(Array.isArray(childData.cheers) ? childData.cheers : []);
       }
     } catch {
       setAchievements([]);
+      setCheers([]);
     }
   };
 
@@ -75,7 +94,7 @@ export default function ParentAchievementsPage() {
   useEffect(() => {
     return deferRequest(() => {
       if (selectedChildId) {
-      loadAchievements(selectedChildId);
+        loadAchievements(selectedChildId);
       }
     });
   }, [selectedChildId]);
@@ -87,18 +106,44 @@ export default function ParentAchievementsPage() {
     ? `${activeChild.first_name} ${activeChild.last_name}`
     : "Your child";
 
-  const initials = (first?: string, last?: string) =>
-    `${(first || "S")[0]}${(last || "K")[0]}`.toUpperCase();
+  const initials = (first?: string, last?: string) => {
+    const f = (first || "").trim();
+    const l = (last || "").trim();
+    if (!f && !l) return "ST";
+    return `${f[0] || ""}${l[0] || ""}`.toUpperCase();
+  };
 
-  const handleSendWellDone = () => {
+  const handleSendWellDone = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedChildId) {
+      toast.error("Link a child first to send encouragement.");
+      return;
+    }
+
     setSendingWellDone(true);
-    setTimeout(() => {
+    try {
+      const text =
+        cheerMessage.trim() ||
+        `Well done, ${activeChild?.first_name || "champ"}! So proud of your coding progress!`;
+      const res = await api.post(`/parents/child/${selectedChildId}/cheer`, {
+        message: text,
+        achievement_title: achievements[0]?.title || null,
+      });
+      const savedCheer = res.data?.data;
+      if (savedCheer) {
+        setCheers((prev) => [savedCheer, ...prev]);
+      }
+      setCheerMessage("");
+      toast.success(`Encouragement saved and sent to ${activeChild?.first_name || "your child"}!`);
+    } catch (err: unknown) {
+      toast.error(apiError(err, "Could not send encouragement. Please try again."));
+    } finally {
       setSendingWellDone(false);
-      toast.success(`"Well done!" cheer sent to ${activeChild?.first_name || "your child"}! 🎉`);
-    }, 600);
+    }
   };
 
   const getArchColor = (color?: string, idx: number = 0) => {
+    if (color && color.startsWith("bg-")) return `${color} border-white/30`;
     switch (color) {
       case "blue":
         return "bg-[#7ccbf0] border-[#55b3e2]";
@@ -108,9 +153,25 @@ export default function ParentAchievementsPage() {
         return "bg-[#fbc02d] border-[#f57f17]";
       case "teal":
         return "bg-[#118a80] border-[#0c6b63]";
-      case "orange":
       default:
-        return idx % 2 === 0 ? "bg-[#ffa11f] border-[#e68c10]" : "bg-[#ff7a45] border-[#e6632f]";
+        return idx % 2 === 0
+          ? "bg-[#ffa11f] border-[#e68c10]"
+          : "bg-[#118a80] border-[#0c6b63]";
+    }
+  };
+
+  const renderBadgeIcon = (icon?: string) => {
+    switch (icon) {
+      case "award":
+        return <Award size={20} />;
+      case "sparkles":
+        return <Sparkles size={20} />;
+      case "flame":
+        return <Flame size={20} />;
+      case "zap":
+        return <Zap size={20} />;
+      default:
+        return <Trophy size={20} />;
     }
   };
 
@@ -123,7 +184,7 @@ export default function ParentAchievementsPage() {
             Achievements
           </h1>
           <p className="text-sm md:text-base text-[#607274] mt-1 font-medium">
-            Awarded to {childName}.
+            Milestones and badges awarded to {childName}.
           </p>
         </div>
       </div>
@@ -162,7 +223,7 @@ export default function ParentAchievementsPage() {
       {/* Top 3 Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <div className="bg-white rounded-3xl p-6 md:p-7 border border-[#ece8de] shadow-2xs">
-          <span className="text-xs font-semibold text-[#7f9092]">Earned</span>
+          <span className="text-xs font-semibold text-[#7f9092]">Earned badges</span>
           <div className="mt-4">
             <span className="text-4xl font-extrabold text-[#10292e]">{stats.earned}</span>
           </div>
@@ -191,31 +252,35 @@ export default function ParentAchievementsPage() {
           <Trophy className="w-10 h-10 text-[#ffa11f] mx-auto mb-3 opacity-60" />
           <h3 className="font-extrabold text-base text-[#10292e]">No achievements unlocked yet</h3>
           <p className="text-xs text-[#7f9092] mt-1 max-w-sm mx-auto">
-            As {childName} completes lessons, masters coding concepts, and keeps up their daily streak, badges will be recorded here automatically from the database.
+            As {childName} completes lessons, masters coding concepts, and keeps up their daily
+            streak, earned badges will appear here automatically.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {achievements.map((item, idx) => (
             <div
-              key={item.title + idx}
+              key={item._id || item.title + idx}
               className="bg-white rounded-3xl p-5 md:p-6 border border-[#ece8de] shadow-2xs flex items-center gap-4 hover:border-[#ffa11f]/60 transition-colors"
             >
               <div
                 className={`w-12 h-16 rounded-t-full rounded-b-md ${getArchColor(
-                  item.badge_icon,
+                  item.badge_color,
                   idx
                 )} border-2 flex items-center justify-center text-white shrink-0 shadow-xs`}
               >
-                <Trophy size={20} />
+                {renderBadgeIcon(item.badge_icon)}
               </div>
 
               <div className="flex-1 min-w-0">
                 <h3 className="font-extrabold text-sm text-[#10292e] truncate">{item.title}</h3>
-                <p className="text-[11px] text-[#8a999b] mt-0.5">
-                  awarded_at {item.awarded_at}
-                </p>
-                <div className="mt-2.5">
+                {item.description && (
+                  <p className="text-[11px] text-[#607274] mt-0.5 line-clamp-2">
+                    {item.description}
+                  </p>
+                )}
+                <p className="text-[11px] text-[#8a999b] mt-1">Earned {item.awarded_label}</p>
+                <div className="mt-2">
                   <span className="bg-[#e6f5f2] text-[#118a80] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     {item.category}
                   </span>
@@ -227,27 +292,56 @@ export default function ParentAchievementsPage() {
       )}
 
       {/* Bottom Card: Celebrate Together */}
-      <div className="bg-white rounded-3xl p-6 md:p-8 border border-dashed border-[#f7a4b8] shadow-2xs space-y-4">
+      <div className="bg-white rounded-3xl p-6 md:p-8 border border-[#ece8de] shadow-2xs space-y-5">
         <div className="flex items-center gap-2">
+          <Heart size={18} className="text-[#f25c78]" />
           <h2 className="text-lg font-extrabold text-[#10292e]">Celebrate together</h2>
-          <span className="border border-dashed border-[#f25c78] text-[#f25c78] bg-[#fff0f3] text-[10px] font-bold px-2 py-0.5 rounded-full">
-            Proposed
-          </span>
         </div>
 
         <p className="text-xs md:text-sm text-[#7f9092] leading-relaxed max-w-2xl">
-          A one-tap &quot;well done&quot; message to your child when a new achievement is
-          awarded. Needs a notification or message feature.
+          Send a note of encouragement to celebrate {childName}&apos;s latest learning milestones.
         </p>
 
-        <button
-          onClick={handleSendWellDone}
-          disabled={sendingWellDone}
-          className="px-6 py-2.5 rounded-full border border-[#10292e] text-[#10292e] text-xs font-bold hover:bg-[#10292e] hover:text-white transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50"
-        >
-          <Sparkles size={14} />
-          <span>{sendingWellDone ? "Sending..." : "Send a well done"}</span>
-        </button>
+        <form onSubmit={handleSendWellDone} className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={cheerMessage}
+            onChange={(e) => setCheerMessage(e.target.value)}
+            maxLength={500}
+            placeholder={`Write an encouraging note for ${activeChild?.first_name || "your child"}...`}
+            className="flex-1 px-4 py-2.5 rounded-full border border-[#e8eeea] bg-[#fafaf8] text-sm text-[#10292e] focus:outline-hidden focus:border-[#ffa11f]"
+          />
+          <button
+            type="submit"
+            disabled={sendingWellDone || !selectedChildId}
+            className="px-6 py-2.5 rounded-full bg-[#ffa11f] hover:bg-[#ff9505] text-[#10292e] text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 shrink-0"
+          >
+            <Sparkles size={14} />
+            <span>{sendingWellDone ? "Sending..." : "Send a well done"}</span>
+          </button>
+        </form>
+
+        {cheers.length > 0 && (
+          <div className="pt-3 border-t border-[#f0ede4] space-y-2.5">
+            <p className="text-xs font-bold text-[#8a999b] uppercase tracking-wider">
+              Recent encouragement sent
+            </p>
+            {cheers.slice(0, 5).map((ch) => (
+              <div
+                key={ch._id}
+                className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#fffcf7] border border-[#f0ede4]"
+              >
+                <p className="text-xs font-semibold text-[#10292e]">{ch.message}</p>
+                <span className="text-[11px] text-[#8a999b] shrink-0">
+                  {new Date(ch.created_at).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

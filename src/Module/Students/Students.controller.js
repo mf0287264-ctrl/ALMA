@@ -171,6 +171,16 @@ class StudentsController {
       next(error);
     }
   }
+
+  async getNotificationsSummary(req, res, next) {
+    try {
+      const currentStudentId = req.authUser._id;
+      const result = await studentsService.getNotificationsSummary(currentStudentId);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export default new StudentsController();

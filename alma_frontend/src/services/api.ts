@@ -22,6 +22,10 @@ export function toProxyAudioUrl(audioUrl?: string | null): string | null {
   if (!trimmed.includes("/") && /\.(mp3|wav|ogg|m4a)$/i.test(trimmed)) {
     return `/api/proxy/audio/${encodeURIComponent(trimmed)}`;
   }
+  if (trimmed.startsWith("/")) {
+    const aiBase = process.env.NEXT_PUBLIC_AI_BACKEND_URL?.trim().replace(/\/$/, "");
+    return aiBase ? `${aiBase}${trimmed}` : trimmed;
+  }
   return trimmed;
 }
 

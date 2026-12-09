@@ -1,6 +1,33 @@
 import { ObjectId } from 'mongodb';
 import { db } from '../../DB/db.connection.js';
 
+const toObjectId = (val) => {
+  if (val == null || val === '') return null;
+  if (val instanceof ObjectId) return val;
+  if (typeof val === 'string' && ObjectId.isValid(val) && String(new ObjectId(val)) === val) {
+    return new ObjectId(val);
+  }
+  return val;
+};
+
+const idForms = (val) => {
+  if (val == null || val === '') return [];
+  const str = String(val);
+  return ObjectId.isValid(str) && String(new ObjectId(str)) === str
+    ? [new ObjectId(str), str]
+    : [val];
+};
+
+const normalizeRelationalIds = (data = {}) => {
+  const normalized = { ...data };
+  for (const field of ['course_id', 'module_id', 'lesson_id']) {
+    if (field in normalized && normalized[field] !== undefined) {
+      normalized[field] = toObjectId(normalized[field]);
+    }
+  }
+  return normalized;
+};
+
 class AssessmentsRepository {
   get collection() {
     return db.collection('assessments');
@@ -8,7 +35,7 @@ class AssessmentsRepository {
 
   async create(data) {
     const result = await this.collection.insertOne({
-      ...data,
+      ...normalizeRelationalIds(data),
       created_at: new Date(),
       updated_at: new Date()
     });
@@ -17,12 +44,25 @@ class AssessmentsRepository {
 
   async findAll(filter = {}) {
     const query = { ...filter };
-    if (query.course_id && typeof query.course_id === 'string' && ObjectId.isValid(query.course_id)) {
-      query.$or = [
-        { course_id: new ObjectId(query.course_id) },
-        { course_id: query.course_id }
-      ];
-      delete query.course_id;
+    for (const field of ['course_id', 'module_id', 'lesson_id']) {
+      const value = query[field];
+      if (!value) continue;
+      if (typeof value === 'string' || value instanceof ObjectId) {
+        query[field] = { $in: idForms(value) };
+      } else if (typeof value === 'object' && Array.isArray(value.$in)) {
+        const expanded = [];
+        const seen = new Set();
+        for (const item of value.$in) {
+          for (const form of idForms(item)) {
+            const key = `${form instanceof ObjectId ? 'oid' : typeof form}:${String(form)}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              expanded.push(form);
+            }
+          }
+        }
+        query[field] = { ...value, $in: expanded };
+      }
     }
     return await this.collection.find(query).limit(200).toArray();
   }
@@ -33,16 +73,16 @@ class AssessmentsRepository {
   }
 
   async update(id, data) {
-    const queryId = typeof id === 'string' ? new ObjectId(id) : id;
+    const queryId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
     await this.collection.updateOne(
       { _id: queryId },
-      { $set: { ...data, updated_at: new Date() } }
+      { $set: { ...normalizeRelationalIds(data), updated_at: new Date() } }
     );
     return await this.findById(id);
   }
 
   async delete(id) {
-    const queryId = typeof id === 'string' ? new ObjectId(id) : id;
+    const queryId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
     return await this.collection.deleteOne({ _id: queryId });
   }
 

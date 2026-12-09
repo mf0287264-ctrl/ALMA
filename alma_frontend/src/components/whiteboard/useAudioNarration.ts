@@ -10,10 +10,19 @@ export type AudioNarrationStatus =
   | "error"
   | "unavailable";
 
+export type AudioTrackStage = "prefix" | "core" | "suffix";
+
+export interface AudioTrack {
+  stage: AudioTrackStage;
+  url: string;
+}
+
 export interface AudioNarrationState {
   status: AudioNarrationStatus;
   error: string | null;
   volume: number;
+  activeStage: AudioTrackStage | null;
+  isSequenceActive: boolean;
   setVolume: (value: number) => void;
   retry: () => void;
 }
@@ -38,6 +47,7 @@ function describeMediaError(audio: HTMLAudioElement): string {
  */
 export function useAudioNarration({
   url,
+  tracks,
   elapsed,
   playing,
   enabled,
@@ -45,16 +55,41 @@ export function useAudioNarration({
   revision,
 }: {
   url: string | null;
+  tracks?: AudioTrack[];
   elapsed: number;
   playing: boolean;
   enabled: boolean;
   speed: number;
   revision: number;
 }): AudioNarrationState {
+  const effectiveTracks: AudioTrack[] =
+    tracks && tracks.length > 0
+      ? tracks
+      : url
+        ? [{ stage: "core", url }]
+        : [];
+  const tracksKey = effectiveTracks.map((t) => `${t.stage}:${t.url}`).join("|");
+
+  const [trackState, setTrackState] = useState<{
+    key: string;
+    index: number;
+    ended: boolean;
+  }>({ key: tracksKey, index: 0, ended: false });
+
+  const currentTrackIndex =
+    trackState.key === tracksKey
+      ? Math.min(trackState.index, Math.max(0, effectiveTracks.length - 1))
+      : 0;
+  const sequenceEnded = trackState.key === tracksKey ? trackState.ended : false;
+  const activeTrack = effectiveTracks[currentTrackIndex] ?? null;
+  const activeUrl = activeTrack?.url ?? null;
+  const activeStage = activeTrack?.stage ?? null;
+  const isMultiTrack = effectiveTracks.length > 1;
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const statusRef = useRef<AudioNarrationStatus>(url ? "loading" : "unavailable");
+  const statusRef = useRef<AudioNarrationStatus>(activeUrl ? "loading" : "unavailable");
   const [status, setStatusState] = useState<AudioNarrationStatus>(
-    url ? "loading" : "unavailable",
+    activeUrl ? "loading" : "unavailable",
   );
   const [error, setError] = useState<string | null>(null);
   const [volume, setVolumeState] = useState(1);
@@ -65,9 +100,29 @@ export function useAudioNarration({
     setStatusState(next);
   }, []);
 
-  const latest = useRef({ elapsed, playing, enabled, speed, volume });
+  const latest = useRef({
+    elapsed,
+    playing,
+    enabled,
+    speed,
+    volume,
+    isMultiTrack,
+    currentTrackIndex,
+    trackCount: effectiveTracks.length,
+    tracksKey,
+  });
   useEffect(() => {
-    latest.current = { elapsed, playing, enabled, speed, volume };
+    latest.current = {
+      elapsed,
+      playing,
+      enabled,
+      speed,
+      volume,
+      isMultiTrack,
+      currentTrackIndex,
+      trackCount: effectiveTracks.length,
+      tracksKey,
+    };
   });
 
   const setVolume = useCallback((next: number) => {
@@ -80,21 +135,18 @@ export function useAudioNarration({
 
   const retry = useCallback(() => {
     setError(null);
-    setStatus(url ? "loading" : "unavailable");
+    setStatus(activeUrl ? "loading" : "unavailable");
     setRetryCount((c) => c + 1);
-  }, [url, setStatus]);
+  }, [activeUrl, setStatus]);
 
   useEffect(() => {
-    if (!url) {
-      setStatus("unavailable");
-      setError(null);
+    if (!activeUrl) {
+      statusRef.current = "unavailable";
       return;
     }
 
-    setStatus("loading");
-    setError(null);
-
-    const audio = new Audio(url);
+    statusRef.current = "loading";
+    const audio = new Audio(activeUrl);
     audio.preload = "auto";
     audio.volume = latest.current.volume;
     audio.playbackRate = latest.current.speed;
@@ -121,8 +173,15 @@ export function useAudioNarration({
       if (statusRef.current !== "playing") setStatus("loading");
     };
 
+    queueMicrotask(() => {
+      if (audioRef.current === audio && statusRef.current === "loading") {
+        setStatus("loading");
+        setError(null);
+      }
+    });
+
     const handleReady = () => {
-      if (Number.isFinite(latest.current.elapsed)) {
+      if (!latest.current.isMultiTrack && Number.isFinite(latest.current.elapsed)) {
         try {
           if (Math.abs(audio.currentTime - latest.current.elapsed) > 0.35) {
             audio.currentTime = latest.current.elapsed;
@@ -152,6 +211,16 @@ export function useAudioNarration({
       setStatus("loading");
     };
 
+    const handleEnded = () => {
+      const { currentTrackIndex: idx, trackCount, tracksKey: key } = latest.current;
+      if (idx < trackCount - 1) {
+        setTrackState({ key, index: idx + 1, ended: false });
+      } else {
+        setTrackState({ key, index: idx, ended: true });
+        setStatus("ready");
+      }
+    };
+
     const handleError = () => {
       setStatus("error");
       setError(describeMediaError(audio));
@@ -161,9 +230,11 @@ export function useAudioNarration({
       if (document.hidden) {
         audio.pause();
       } else if (latest.current.playing) {
-        try {
-          audio.currentTime = latest.current.elapsed;
-        } catch {}
+        if (!latest.current.isMultiTrack) {
+          try {
+            audio.currentTime = latest.current.elapsed;
+          } catch {}
+        }
         tryPlay();
       }
     };
@@ -174,6 +245,7 @@ export function useAudioNarration({
     audio.addEventListener("playing", handlePlaying);
     audio.addEventListener("pause", handlePause);
     audio.addEventListener("waiting", handleWaiting);
+    audio.addEventListener("ended", handleEnded);
     audio.addEventListener("error", handleError);
     document.addEventListener("visibilitychange", handleVisibility);
 
@@ -185,13 +257,25 @@ export function useAudioNarration({
       audio.removeEventListener("playing", handlePlaying);
       audio.removeEventListener("pause", handlePause);
       audio.removeEventListener("waiting", handleWaiting);
+      audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
       document.removeEventListener("visibilitychange", handleVisibility);
       audio.removeAttribute("src");
       audio.load();
       audioRef.current = null;
     };
-  }, [url, retryCount, setStatus]);
+  }, [activeUrl, currentTrackIndex, tracksKey, retryCount, setStatus]);
+
+  useEffect(() => {
+    if (revision > 0 && latest.current.elapsed <= 0.1 && latest.current.isMultiTrack) {
+      setTrackState({ key: tracksKey, index: 0, ended: false });
+      if (audioRef.current) {
+        try {
+          audioRef.current.currentTime = 0;
+        } catch {}
+      }
+    }
+  }, [revision, tracksKey]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -200,6 +284,7 @@ export function useAudioNarration({
     audio.muted = !enabled;
     audio.volume = volume;
     if (
+      !isMultiTrack &&
       audio.readyState >= 1 &&
       Math.abs(audio.currentTime - latest.current.elapsed) > 0.35
     ) {
@@ -225,7 +310,22 @@ export function useAudioNarration({
     } else {
       audio.pause();
     }
-  }, [url, playing, enabled, speed, volume, revision, setStatus]);
+  }, [activeUrl, isMultiTrack, playing, enabled, speed, volume, revision, setStatus]);
 
-  return { status, error, volume, setVolume, retry };
+  const isSequenceActive =
+    Boolean(activeUrl) &&
+    isMultiTrack &&
+    !sequenceEnded &&
+    status !== "error" &&
+    status !== "unavailable";
+
+  return {
+    status: activeUrl ? status : "unavailable",
+    error: activeUrl ? error : null,
+    volume,
+    activeStage,
+    isSequenceActive,
+    setVolume,
+    retry,
+  };
 }

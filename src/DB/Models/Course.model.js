@@ -10,6 +10,7 @@ const courseSchema = new mongoose.Schema(
     language: { type: String, default: 'en' },
     status: { type: String, enum: ['draft', 'published', 'archived'], default: 'draft' },
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'Teacher', default: null },
+    group_id: { type: mongoose.Schema.Types.ObjectId, ref: 'TeacherGroup', default: null },
     course_image: { type: String, default: null }
   },
   {

@@ -37,6 +37,20 @@ import {
 } from "@/utils/toPlayerLesson";
 import api from "@/services/api";
 import { apiError } from "@/lib/api-error";
+import {
+  AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_OPTIONS,
+  AUTO_MODEL_VALUE,
+  type AiProvider,
+  buildAiProviderPayload,
+  DEFAULT_AI_PROVIDER,
+  getDefaultModelForProvider,
+  getModelsForProvider,
+  loadSavedAiSettings,
+  normalizeAiProvider,
+  resolveModelForProvider,
+  saveAiSettings,
+} from "@/lib/ai-models";
 
 type Job = {
   job_id: string;
@@ -92,12 +106,6 @@ const PROGRAMMING_LANGUAGES = [
   "SQL",
 ];
 
-const GENERATOR_MODELS: Record<string, string[]> = {
-  gemini: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro"],
-  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-  openrouter: ["google/gemini-2.5-flash", "anthropic/claude-3.5-sonnet"],
-};
-
 const VOICE_ENGINES = [
   { value: "elevenlabs", label: "ElevenLabs (ALMA Natural Voice)" },
   { value: "edge", label: "Microsoft Edge Neural TTS" },
@@ -136,8 +144,10 @@ function AiLessonGenerationContent() {
   ]);
 
   // Pipeline Model & Voice Settings (Right Panel)
-  const [llmProvider, setLlmProvider] = useState("gemini");
-  const [generatorModel, setGeneratorModel] = useState("gemini-3.5-flash-lite");
+  const [llmProvider, setLlmProvider] = useState<AiProvider>(DEFAULT_AI_PROVIDER);
+  const [generatorModel, setGeneratorModel] = useState<string>(
+    AI_PROVIDER_DEFAULTS[DEFAULT_AI_PROVIDER],
+  );
   const [testMode, setTestMode] = useState(false);
   const [voiceProvider, setVoiceProvider] = useState("elevenlabs");
   const [speakingRate, setSpeakingRate] = useState(1.0);
@@ -166,6 +176,12 @@ function AiLessonGenerationContent() {
   const [reviewing, setReviewing] = useState(false);
   const busy =
     submitting || job?.status === "pending" || job?.status === "processing";
+
+  useEffect(() => {
+    const saved = loadSavedAiSettings();
+    setLlmProvider(saved.provider);
+    setGeneratorModel(saved.model);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -272,8 +288,7 @@ function AiLessonGenerationContent() {
         subject: subjectArea.trim() || "Computer Science",
         programming_language: language,
         grade_level: grade,
-        provider: llmProvider,
-        model: generatorModel,
+        ...buildAiProviderPayload(llmProvider, generatorModel),
         test_mode: testMode,
         desired_depth: depth,
         target_duration_minutes: duration,
@@ -1101,6 +1116,13 @@ function AiLessonGenerationContent() {
                       {synthesizingAudio ? "Synthesizing…" : "Synthesize voice audio"}
                     </button>
                     <Link
+                      href={`/teacher/lessons?lessonId=${encodeURIComponent(String(document?._id || draft._id))}&preview=1`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f5f2] px-4 py-2.5 text-xs font-bold text-[#118a80] hover:brightness-95"
+                    >
+                      Review in Lessons (Student View)
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                    <Link
                       href={lessonPlayerHref(draft)}
                       className="inline-flex items-center gap-1.5 rounded-full border border-[#e8eeea] px-4 py-2.5 text-xs font-bold text-[#10292e]"
                     >
@@ -1112,6 +1134,12 @@ function AiLessonGenerationContent() {
                       className="rounded-full bg-[#fff8ec] px-4 py-2.5 text-xs font-bold text-[#a96310]"
                     >
                       Assign to a class
+                    </Link>
+                    <Link
+                      href="/teacher/dashboard"
+                      className="rounded-full border border-[#e8eeea] px-4 py-2.5 text-xs font-bold text-[#5a6e70] hover:text-[#10292e]"
+                    >
+                      Teacher Dashboard
                     </Link>
                     <button
                       type="button"
@@ -1165,25 +1193,39 @@ function AiLessonGenerationContent() {
                   <select
                     value={llmProvider}
                     onChange={(event) => {
-                      const nextProvider = event.target.value;
+                      const nextProvider = normalizeAiProvider(event.target.value);
+                      const nextModel = getDefaultModelForProvider(nextProvider);
                       setLlmProvider(nextProvider);
-                      setGeneratorModel(GENERATOR_MODELS[nextProvider]?.[0] || "gemini-3.5-flash-lite");
+                      setGeneratorModel(nextModel);
+                      saveAiSettings(nextProvider, nextModel);
                     }}
                     className={inputClass}
                   >
-                    <option value="gemini">Google AI Studio (Gemini)</option>
-                    <option value="groq">Groq</option>
-                    <option value="openrouter">OpenRouter</option>
+                    {AI_PROVIDER_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
                   </select>
                 </Field>
 
                 <Field label="Generator Model">
                   <select
-                    value={generatorModel}
-                    onChange={(event) => setGeneratorModel(event.target.value)}
+                    value={resolveModelForProvider(llmProvider, generatorModel)}
+                    onChange={(event) => {
+                      const nextModel = resolveModelForProvider(
+                        llmProvider,
+                        event.target.value,
+                      );
+                      setGeneratorModel(nextModel);
+                      saveAiSettings(llmProvider, nextModel);
+                    }}
                     className={inputClass}
                   >
-                    {(GENERATOR_MODELS[llmProvider] || GENERATOR_MODELS.gemini).map((modelName) => (
+                    <option value={AUTO_MODEL_VALUE}>
+                      Auto (Backend Default)
+                    </option>
+                    {getModelsForProvider(llmProvider).map((modelName) => (
                       <option key={modelName} value={modelName}>
                         {modelName}
                       </option>

@@ -35,14 +35,34 @@ class LessonsService {
     const enrolledCourseIds = student?.enrolled_courses || [];
     let availableLessons = [];
 
-    // All courses cache for fast title lookup
+    // All courses cache for fast title lookup & group restriction check
     const allCourses = await coursesRepository.findAll({});
     const coursesMap = new Map();
+    const courseGroupMap = new Map();
     const hiddenCourseIds = new Set();
     allCourses.forEach((c) => {
-      coursesMap.set(c._id.toString(), c.title);
-      if (c.status && c.status !== 'published') hiddenCourseIds.add(c._id.toString());
+      const idStr = c._id.toString();
+      coursesMap.set(idStr, c.title);
+      if (c.group_id) courseGroupMap.set(idStr, String(c.group_id));
+      if (c.status && c.status !== 'published') hiddenCourseIds.add(idStr);
     });
+
+    // Joined Teacher Groups for this student (needed for strict group-only visibility)
+    let studentGroups = [];
+    if (student?._id) {
+      try {
+        studentGroups = await teacherGroupsRepository.findByStudentId(student._id);
+      } catch (grpErr) {
+        console.error('Error fetching student groups:', grpErr);
+      }
+    }
+    const myGroupIdSet = new Set(studentGroups.map((g) => String(g._id)));
+    const canSeeGroupScoped = (lesson) => {
+      const lessonGroupId = lesson.group_id ? String(lesson.group_id) : null;
+      const courseGroupId = lesson.course_id ? courseGroupMap.get(String(lesson.course_id)) || null : null;
+      const restricted = lessonGroupId || courseGroupId;
+      return !restricted || myGroupIdSet.has(restricted);
+    };
 
     // All modules cache for fast title lookup
     const allModules = await modulesRepository.findAll({});
@@ -62,7 +82,7 @@ class LessonsService {
 
     // Enrich available lessons with course & module titles
     const enrichedAvailable = availableLessons
-      .filter((l) => isPublishedLesson(l) && !(l.course_id && hiddenCourseIds.has(String(l.course_id))))
+      .filter((l) => isPublishedLesson(l) && !(l.course_id && hiddenCourseIds.has(String(l.course_id))) && canSeeGroupScoped(l))
       .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9))
       .map((l) => {
         const courseIdStr = l.course_id ? l.course_id.toString() : null;
@@ -84,7 +104,7 @@ class LessonsService {
       teacherLessonsRaw = await lessonsRepository.findTeacherLessons(student.teacher_id);
     }
     const enrichedTeacherLessons = teacherLessonsRaw
-      .filter((l) => isPublishedLesson(l) && !(l.course_id && hiddenCourseIds.has(String(l.course_id))))
+      .filter((l) => isPublishedLesson(l) && !(l.course_id && hiddenCourseIds.has(String(l.course_id))) && canSeeGroupScoped(l))
       .map((l) => {
         const courseIdStr = l.course_id ? l.course_id.toString() : null;
         const moduleIdStr = l.module_id ? l.module_id.toString() : null;
@@ -99,19 +119,42 @@ class LessonsService {
         };
       });
 
-    // Also include lessons from joined Teacher Groups
-    if (student?._id) {
+    // Also include lessons from joined Teacher Groups (both direct group lessons and group courses)
+    if (student?._id && studentGroups.length > 0) {
       try {
-        const studentGroups = await teacherGroupsRepository.findByStudentId(student._id);
         const linkedIds = [...new Set(studentGroups.flatMap(group => (group.lessons || []).map(lesson => lesson.lesson_id).filter(Boolean)))];
+        const groupCourseIds = [...new Set(studentGroups.flatMap(group => (group.courses || []).map(c => String(c._id || c)).filter(Boolean)))];
         const linkedLessons = linkedIds.length ? await lessonsRepository.findByIds(linkedIds) : [];
+        const groupCourseLessons = groupCourseIds.length ? await lessonsRepository.findByCourseIds(groupCourseIds) : [];
         const allLinkedById = new Map(linkedLessons.map(lesson => [lesson._id.toString(), lesson]));
         const linkedMap = new Map(
           linkedLessons
-            .filter((lesson) => isPublishedLesson(lesson) && !(lesson.course_id && hiddenCourseIds.has(String(lesson.course_id))))
+            .filter((lesson) => isPublishedLesson(lesson) && !(lesson.course_id && hiddenCourseIds.has(String(lesson.course_id))) && canSeeGroupScoped(lesson))
             .map(lesson => [lesson._id.toString(), lessonSummary(lesson)])
         );
         studentGroups.forEach((group) => {
+          const groupCourseIdSet = new Set((group.courses || []).map((c) => String(c._id || c)));
+          groupCourseLessons
+            .filter((lesson) => lesson.course_id && groupCourseIdSet.has(String(lesson.course_id)) && isPublishedLesson(lesson) && !hiddenCourseIds.has(String(lesson.course_id)))
+            .forEach((lesson) => {
+              const lessonIdKey = String(lesson._id);
+              const isDone = completedLessonSet.has(lessonIdKey);
+              enrichedTeacherLessons.push({
+                ...lessonSummary(lesson),
+                _id: lessonIdKey,
+                topic: lesson.topic || lesson.title,
+                title: lesson.title || lesson.topic,
+                course_title: `${group.name} · ${coursesMap.get(String(lesson.course_id)) || 'Class Course'}`,
+                module_title: `${group.subject} · Group Course`,
+                programming_language: lesson.programming_language || 'Python',
+                target_duration_minutes: lesson.target_duration_minutes || 15,
+                grade_level: group.grade_level,
+                status: isDone ? 'completed' : 'active',
+                teacher_name: group.teacher_name,
+                is_group_lesson: true,
+                is_available: true,
+              });
+            });
           (group.lessons || []).forEach((gl) => {
             // If the linked lesson exists in DB but is unpublished/draft, hide it from students
             if (gl.lesson_id && allLinkedById.has(gl.lesson_id) && !linkedMap.has(gl.lesson_id)) {

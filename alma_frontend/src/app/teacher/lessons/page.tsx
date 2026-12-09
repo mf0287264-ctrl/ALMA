@@ -3,13 +3,21 @@
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Loader2, RefreshCw, Volume2, Edit3, Check, X } from "lucide-react";
+import { Loader2, RefreshCw, Volume2, Edit3, Check, X, Eye, Sliders, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import TeacherSidebar from "@/components/TeacherSidebar";
 import MangoIcon from "@/components/MangoIcon";
 import LessonBlocks from "@/components/lessons/LessonBlocks";
+import StudentLessonPreview from "@/components/lessons/StudentLessonPreview";
 import api, { toProxyAudioUrl } from "@/services/api";
-import type { LessonDocument, LessonSection, LessonVersion, SpeechSegment } from "@/types/Lesson.type";
+import { getActiveAiPayload } from "@/lib/ai-models";
+import type {
+  LessonDocument,
+  LessonSection,
+  LessonVersion,
+  SpeechSegment,
+  StudentVisibility,
+} from "@/types/Lesson.type";
 
 interface JobItem {
   job_id: string;
@@ -24,10 +32,42 @@ interface JobItem {
   lesson_id?: string | null;
 }
 
+interface CourseOption {
+  _id: string;
+  title: string;
+}
+
+interface ModuleOption {
+  _id: string;
+  title: string;
+  course_id: string;
+}
+
+const DEFAULT_VISIBILITY: StudentVisibility = {
+  introduction: true,
+  explanations: true,
+  examples: true,
+  whiteboard: true,
+  checkpoints: true,
+  exercises: true,
+  conclusion: true,
+};
+
+function normalizeStateValue(raw?: string | null, approvedVersionNo?: number | null): string {
+  const upper = String(raw || "").trim().toUpperCase().replace(/\s+/g, "_");
+  if (upper) {
+    if (upper === "APPROVED") return "APPROVED";
+    if (upper === "REJECTED") return "REJECTED";
+    if (upper === "AWAITING_REVIEW") return "AWAITING_REVIEW";
+    return upper;
+  }
+  return approvedVersionNo != null ? "APPROVED" : "AWAITING_REVIEW";
+}
+
 function getVersionState(lesson: LessonDocument): string {
   const versions = lesson.versions || [];
   const current = versions.find((v) => v.version_no === lesson.current_version_no) || versions[versions.length - 1];
-  return lesson.current_state || current?.state || (lesson.approved_version_no != null ? "APPROVED" : "AWAITING_REVIEW");
+  return normalizeStateValue(lesson.current_state || current?.state, lesson.approved_version_no);
 }
 
 function flattenLessonSegments(lesson: LessonDocument | null, version: LessonVersion | undefined): SpeechSegment[] {
@@ -54,19 +94,32 @@ function LessonsContent() {
   const searchParams = useSearchParams();
   const initialTopic = searchParams.get("topic") || "";
   const initialLessonId = searchParams.get("lessonId") || "";
+  const initialPreview = searchParams.get("preview") === "1";
 
   const [lessons, setLessons] = useState<LessonDocument[]>([]);
   const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [courses, setCourses] = useState<CourseOption[]>([]);
+  const [modules, setModules] = useState<ModuleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [selectedLessonId, setSelectedLessonId] = useState<string>("");
   const [fullLesson, setFullLesson] = useState<LessonDocument | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"Overview" | "Content" | "Narration" | "Version history">("Content");
+  const [activeTab, setActiveTab] = useState<
+    "Student Preview" | "Overview" | "Content" | "Narration" | "Course & Visibility" | "Version history"
+  >(initialPreview || initialLessonId ? "Student Preview" : "Content");
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterState, setFilterState] = useState<"All" | "Awaiting" | "Approved">("All");
+
+  // Course & student visibility controls
+  const [settingCourseId, setSettingCourseId] = useState<string>("");
+  const [settingModuleId, setSettingModuleId] = useState<string>("");
+  const [settingStatus, setSettingStatus] = useState<"draft" | "published">("published");
+  const [settingVisibility, setSettingVisibility] = useState<StudentVisibility>(DEFAULT_VISIBILITY);
+  const [hiddenSectionOrders, setHiddenSectionOrders] = useState<number[]>([]);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   // Edit mode
   const [isEditing, setIsEditing] = useState(false);
@@ -87,9 +140,11 @@ function LessonsContent() {
 
   const loadWorkspace = useCallback(async () => {
     try {
-      const [lessonsRes, jobsRes] = await Promise.allSettled([
+      const [lessonsRes, jobsRes, coursesRes, modulesRes] = await Promise.allSettled([
         api.get("/lessons?summary=true"),
         api.get("/jobs"),
+        api.get("/courses"),
+        api.get("/modules"),
       ]);
       const list: LessonDocument[] =
         lessonsRes.status === "fulfilled" && Array.isArray(lessonsRes.value.data?.data)
@@ -99,8 +154,25 @@ function LessonsContent() {
         jobsRes.status === "fulfilled" && Array.isArray(jobsRes.value.data?.data)
           ? jobsRes.value.data.data
           : [];
+      const courseList: CourseOption[] =
+        coursesRes.status === "fulfilled" && Array.isArray(coursesRes.value.data?.data)
+          ? coursesRes.value.data.data.map((c: { _id: string; title?: string }) => ({
+              _id: String(c._id),
+              title: c.title || "Untitled course",
+            }))
+          : [];
+      const moduleList: ModuleOption[] =
+        modulesRes.status === "fulfilled" && Array.isArray(modulesRes.value.data?.data)
+          ? modulesRes.value.data.data.map((m: { _id: string; title?: string; course_id?: string }) => ({
+              _id: String(m._id),
+              title: m.title || "Untitled module",
+              course_id: String(m.course_id || ""),
+            }))
+          : [];
       setLessons(list);
       setJobs(jobList);
+      setCourses(courseList);
+      setModules(moduleList);
 
       if (list.length > 0) {
         setSelectedLessonId((prev) => {
@@ -221,6 +293,52 @@ function LessonsContent() {
     [activeLesson, currentVersion],
   );
 
+  useEffect(() => {
+    if (!activeLesson) return;
+    setSettingCourseId(String(activeLesson.course_id || ""));
+    setSettingModuleId(String(activeLesson.module_id || ""));
+    setSettingStatus(activeLesson.status === "draft" ? "draft" : "published");
+    setSettingVisibility({
+      introduction: activeLesson.student_visibility?.introduction ?? true,
+      explanations: activeLesson.student_visibility?.explanations ?? true,
+      examples: activeLesson.student_visibility?.examples ?? true,
+      whiteboard: activeLesson.student_visibility?.whiteboard ?? true,
+      checkpoints: activeLesson.student_visibility?.checkpoints ?? true,
+      exercises: activeLesson.student_visibility?.exercises ?? true,
+      conclusion: activeLesson.student_visibility?.conclusion ?? true,
+    });
+    const curVer =
+      (activeLesson.versions || []).find((v) => v.version_no === activeLesson.current_version_no) ||
+      (activeLesson.versions || []).at(-1);
+    const secs = curVer?.sections || activeLesson.sections || activeLesson.content?.sections || [];
+    setHiddenSectionOrders(secs.filter((s) => s.hidden).map((s, idx) => Number(s.order ?? idx + 1)));
+  }, [activeLesson]);
+
+  const handleSaveSettings = async () => {
+    if (!activeLesson || savingSettings) return;
+    setSavingSettings(true);
+    try {
+      const res = await api.patch(`/lessons/${encodeURIComponent(activeLesson._id)}/settings`, {
+        course_id: settingCourseId || null,
+        module_id: settingCourseId && settingModuleId ? settingModuleId : null,
+        status: settingStatus,
+        student_visibility: settingVisibility,
+        hidden_sections: hiddenSectionOrders,
+      });
+      if (res.data?.data) {
+        setFullLesson(res.data.data);
+        setLessons((prev) => prev.map((l) => (String(l._id) === String(res.data.data._id) ? res.data.data : l)));
+      } else {
+        await loadFullLesson(activeLesson._id);
+      }
+      toast.success("Course assignment and student visibility saved!");
+    } catch {
+      toast.error("Could not save lesson settings.");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const filteredLessons = lessons.filter((l) => {
     const q = searchQuery.toLowerCase();
     const matchSearch =
@@ -297,8 +415,7 @@ function LessonsContent() {
         "Improve clarity, examples, and step-by-step explanations.";
       const res = await api.post(`/lessons/${encodeURIComponent(activeLesson._id)}/regenerate`, {
         teacher_feedback: feedback,
-        provider: "gemini",
-        model: "gemini-3.5-flash-lite",
+        ...getActiveAiPayload(),
       });
       const job: JobItem = res.data?.data || res.data;
       if (job?.job_id) {
@@ -474,7 +591,7 @@ function LessonsContent() {
         )}
 
         <div className="flex items-center gap-2 mb-6 border-b border-[#e8eeea] pb-2 flex-wrap">
-          {(["Overview", "Content", "Narration", "Version history"] as const).map((tab) => (
+          {(["Student Preview", "Overview", "Content", "Narration", "Course & Visibility", "Version history"] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -744,6 +861,209 @@ function LessonsContent() {
                     </p>
                   </div>
 
+                  {activeTab === "Student Preview" && (
+                    <div className="space-y-4">
+                      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#e8eeea] shadow-xs flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-[#e6f5f2] text-[#118a80]">
+                            <Eye className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <h3 className="text-sm font-black text-[#10292e]">Student View Preview</h3>
+                            <p className="text-[11px] text-[#5a6e70]">
+                              Live preview of whiteboard parts, AI voice narration, blocks, and checkpoints as students see them.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!isApproved && (
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={handleApproveCurrent}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#ffa11f] px-4 py-2 text-xs font-black text-[#10292e] hover:brightness-95 cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Approve &amp; Publish
+                            </button>
+                          )}
+                          <Link
+                            href={`/teacher/practice?lessonId=${encodeURIComponent(activeLesson._id)}${
+                              activeLesson.course_id ? `&courseId=${encodeURIComponent(String(activeLesson.course_id))}` : ""
+                            }`}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f5f2] px-3.5 py-2 text-xs font-bold text-[#118a80] hover:brightness-95"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Assign Practice Set
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("Course & Visibility")}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#e8eeea] bg-[#fafaf8] px-3.5 py-2 text-xs font-bold text-[#10292e] hover:border-[#ffa11f] cursor-pointer"
+                          >
+                            <Sliders className="h-3.5 w-3.5 text-[#118a80]" />
+                            Course &amp; Visibility
+                          </button>
+                          <Link
+                            href="/teacher/dashboard"
+                            className="rounded-full border border-[#e8eeea] px-3.5 py-2 text-xs font-bold text-[#5a6e70] hover:text-[#10292e]"
+                          >
+                            Back to Dashboard
+                          </Link>
+                        </div>
+                      </div>
+
+                      <StudentLessonPreview lessonDoc={activeLesson} />
+                    </div>
+                  )}
+
+                  {activeTab === "Course & Visibility" && (
+                    <div className="space-y-5">
+                      <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-lg font-black text-[#10292e]">Course &amp; Module Placement</h3>
+                            <p className="text-xs text-[#5a6e70]">
+                              Assign this lesson to a course and module so it appears on your dashboard and student course pages.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={savingSettings}
+                            onClick={handleSaveSettings}
+                            className="rounded-full bg-[#118a80] px-5 py-2.5 text-xs font-black text-white hover:brightness-95 cursor-pointer disabled:opacity-50"
+                          >
+                            {savingSettings ? "Saving…" : "Save Course & Visibility"}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                          <label className="block space-y-1.5">
+                            <span className="text-xs font-bold text-[#607274]">Course</span>
+                            <select
+                              value={settingCourseId}
+                              onChange={(e) => {
+                                const nextCourse = e.target.value;
+                                setSettingCourseId(nextCourse);
+                                if (!modules.some((m) => m._id === settingModuleId && m.course_id === nextCourse)) {
+                                  setSettingModuleId("");
+                                }
+                              }}
+                              className="w-full rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2.5 text-xs font-semibold text-[#10292e]"
+                            >
+                              <option value="">Unassigned (Standalone Lesson)</option>
+                              {courses.map((course) => (
+                                <option key={course._id} value={course._id}>
+                                  {course.title}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <label className="block space-y-1.5">
+                            <span className="text-xs font-bold text-[#607274]">Module</span>
+                            <select
+                              value={settingModuleId}
+                              onChange={(e) => setSettingModuleId(e.target.value)}
+                              disabled={!settingCourseId}
+                              className="w-full rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2.5 text-xs font-semibold text-[#10292e] disabled:opacity-50"
+                            >
+                              <option value="">No specific module</option>
+                              {modules
+                                .filter((m) => m.course_id === settingCourseId)
+                                .map((mod) => (
+                                  <option key={mod._id} value={mod._id}>
+                                    {mod.title}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+
+                          <label className="block space-y-1.5">
+                            <span className="text-xs font-bold text-[#607274]">Publish Status</span>
+                            <select
+                              value={settingStatus}
+                              onChange={(e) => setSettingStatus(e.target.value === "draft" ? "draft" : "published")}
+                              className="w-full rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2.5 text-xs font-semibold text-[#10292e]"
+                            >
+                              <option value="published">Published (Visible to students if approved)</option>
+                              <option value="draft">Draft (Hidden from students)</option>
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs space-y-4">
+                        <h4 className="text-base font-black text-[#10292e]">Student Element Visibility</h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {(
+                            [
+                              ["introduction", "Introduction"],
+                              ["explanations", "Explanations"],
+                              ["examples", "Code Examples"],
+                              ["whiteboard", "AI Whiteboard & Voice"],
+                              ["checkpoints", "Diagnostic Checkpoints"],
+                              ["exercises", "Exercises & Remediation"],
+                              ["conclusion", "Conclusion"],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <label
+                              key={key}
+                              className="flex items-center justify-between gap-3 rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-3.5 py-2.5 cursor-pointer"
+                            >
+                              <span className="text-xs font-bold text-[#10292e]">{label}</span>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(settingVisibility[key])}
+                                onChange={(e) =>
+                                  setSettingVisibility((prev) => ({
+                                    ...prev,
+                                    [key]: e.target.checked,
+                                  }))
+                                }
+                                className="h-4 w-4 accent-[#118a80]"
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs space-y-4">
+                        <h4 className="text-base font-black text-[#10292e]">Visible Lesson Sections</h4>
+                        <div className="space-y-2">
+                          {sections.map((sec, idx) => {
+                            const ord = Number(sec.order ?? idx + 1);
+                            const isHidden = hiddenSectionOrders.includes(ord);
+                            return (
+                              <label
+                                key={ord}
+                                className="flex items-center justify-between gap-3 rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-4 py-2.5 cursor-pointer"
+                              >
+                                <span className="text-xs font-bold text-[#10292e]">
+                                  Section {ord} · {sec.title}
+                                </span>
+                                <span className="inline-flex items-center gap-2 text-[11px] font-bold text-[#5a6e70]">
+                                  {isHidden ? "Hidden from students" : "Visible"}
+                                  <input
+                                    type="checkbox"
+                                    checked={!isHidden}
+                                    onChange={(e) => {
+                                      const show = e.target.checked;
+                                      setHiddenSectionOrders((prev) =>
+                                        show ? prev.filter((o) => o !== ord) : Array.from(new Set([...prev, ord])),
+                                      );
+                                    }}
+                                    className="h-4 w-4 accent-[#118a80]"
+                                  />
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {activeTab === "Content" && activeSection && (
                     <>
                       <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#e8eeea] shadow-xs space-y-5">
@@ -988,31 +1308,34 @@ function LessonsContent() {
                       Versions
                     </span>
                     <div className="space-y-2.5">
-                      {[...versions].reverse().map((ver) => (
-                        <div
-                          key={ver.version_no}
-                          className={`p-3 rounded-2xl border ${
-                            ver.version_no === currentVersionNo
-                              ? "border-2 border-[#ffa11f] bg-[#fffaf0]"
-                              : "border-[#e8eeea] bg-[#fafaf8]"
-                          }`}
-                        >
-                          <span className="text-xs font-black text-[#10292e] block">
-                            Version {ver.version_no}
-                          </span>
-                          <span
-                            className={`text-[10px] font-black uppercase mt-1 inline-block ${
-                              ver.state === "APPROVED"
-                                ? "text-[#16a34a]"
-                                : ver.state === "REJECTED"
-                                  ? "text-[#d63384]"
-                                  : "text-[#b87e00]"
+                      {[...versions].reverse().map((ver) => {
+                        const verState = normalizeStateValue(ver.state);
+                        return (
+                          <div
+                            key={ver.version_no}
+                            className={`p-3 rounded-2xl border ${
+                              ver.version_no === currentVersionNo
+                                ? "border-2 border-[#ffa11f] bg-[#fffaf0]"
+                                : "border-[#e8eeea] bg-[#fafaf8]"
                             }`}
                           >
-                            {ver.state || "AWAITING_REVIEW"}
-                          </span>
-                        </div>
-                      ))}
+                            <span className="text-xs font-black text-[#10292e] block">
+                              Version {ver.version_no}
+                            </span>
+                            <span
+                              className={`text-[10px] font-black uppercase mt-1 inline-block ${
+                                verState === "APPROVED"
+                                  ? "text-[#16a34a]"
+                                  : verState === "REJECTED"
+                                    ? "text-[#d63384]"
+                                    : "text-[#b87e00]"
+                              }`}
+                            >
+                              {verState}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                     <div className="mt-4 pt-3 border-t border-[#f0f4f2] text-[11px] font-mono text-[#83908f]">
                       approved_version_no: {activeLesson.approved_version_no ?? "null"}

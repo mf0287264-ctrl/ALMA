@@ -326,3 +326,134 @@ test("app routes mount curriculum, jobs, runtime, practice, and public audio wit
   const audioBad = await fetch(`${base}/api/v1/audio/not-valid-file.txt`);
   assert.equal(audioBad.status, 404);
 });
+
+test("runtime personalized segment audio, checkpoint, and complete forward personalization & segment order", async (t) => {
+  withAiEnv(t);
+  const studentId = new ObjectId();
+  const courseId = new ObjectId();
+  const lessonDoc = {
+    ...normalizeAiLessonToDocument(sampleAiLesson({ current_state: "APPROVED", approved_version_no: 1 })),
+    _id: new ObjectId(),
+    course_id: courseId,
+  };
+  const studentDoc = {
+    _id: studentId,
+    role: "student",
+    first_name: "Layla",
+    last_name: "Hassan",
+    email: "layla@example.com",
+    student_code: "STU-3001",
+    grade_level: "Grade 8",
+    current_streak: 4,
+    lessons_completed: 2,
+    enrolled_courses: [courseId],
+    struggling_concepts: [],
+  };
+
+  const calls = [];
+  t.mock.method(lessonsRepository, "findById", async () => lessonDoc);
+  t.mock.method(lessonsRepository, "update", async () => lessonDoc);
+  t.mock.method(db, "collection", (name) => {
+    if (name === "students") {
+      return {
+        findOne: async () => studentDoc,
+        updateOne: async () => ({ modifiedCount: 1 }),
+      };
+    }
+    if (name === "student_lesson_sessions") {
+      return {
+        findOne: async () => null,
+        updateOne: async () => ({ modifiedCount: 1 }),
+      };
+    }
+    return { findOne: async () => null, updateOne: async () => ({ modifiedCount: 0 }) };
+  });
+
+  const mockFetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ url, body });
+    if (url.endsWith("/segments/1/audio")) {
+      return new Response(
+        JSON.stringify({
+          segment_order: 1,
+          prefix_text: "Welcome back, Layla!",
+          prefix_audio_url: "/api/v1/audio/prefix_1.mp3",
+          core_text: "Python starts counting at zero.",
+          core_audio_url: "https://alma-ai.example/api/v1/audio/seg_1.mp3",
+          suffix_text: "Ready for the quick check?",
+          suffix_audio_url: "/api/v1/audio/suffix_1.mp3",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/checkpoints/answer")) {
+      return new Response(
+        JSON.stringify({
+          is_correct: true,
+          feedback_message: "Spot on, Layla!",
+          current_streak: 5,
+          action: "CONTINUE",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/complete")) {
+      return new Response(
+        JSON.stringify({ status: "completed", current_streak: 5 }),
+        { status: 200 },
+      );
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const authUser = { _id: studentId, role: "student", student_code: "STU-3001", enrolled_courses: [courseId] };
+
+  // With use_personalized: true, AI backend is called even though seg_1.mp3 is cached on the lesson
+  const personalized = await runtimeService.getSlideAudioBundle(
+    String(lessonDoc._id),
+    1,
+    { student_id: "STU-3001", use_personalized: true },
+    authUser,
+    { fetchImpl: mockFetch },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.use_personalized, true);
+  assert.equal(personalized.prefix_text, "Welcome back, Layla!");
+  assert.equal(personalized.prefix_audio_url, "/api/v1/audio/prefix_1.mp3");
+  assert.equal(personalized.core_text, "Python starts counting at zero.");
+  assert.equal(personalized.core_audio_url, "/api/v1/audio/seg_1.mp3");
+  assert.equal(personalized.suffix_text, "Ready for the quick check?");
+  assert.equal(personalized.suffix_audio_url, "/api/v1/audio/suffix_1.mp3");
+
+  // With use_personalized: false, cached core audio is returned without hitting AI backend
+  const nonPersonalized = await runtimeService.getSlideAudioBundle(
+    String(lessonDoc._id),
+    1,
+    { student_id: "STU-3001", use_personalized: false },
+    authUser,
+    { fetchImpl: mockFetch },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(nonPersonalized.prefix_audio_url, null);
+  assert.equal(nonPersonalized.core_audio_url, "/api/v1/audio/seg_1.mp3");
+  assert.equal(nonPersonalized.suffix_audio_url, null);
+
+  // Checkpoint answer and complete forward current_segment_order
+  const chk = await runtimeService.answerCheckpoint(
+    String(lessonDoc._id),
+    { session_id: "sess_99", student_id: "STU-3001", section_order: 1, current_segment_order: 3, selected_option: "0" },
+    authUser,
+    { fetchImpl: mockFetch },
+  );
+  assert.equal(chk.current_streak, 5);
+  assert.equal(calls[1].body.current_segment_order, 3);
+
+  const comp = await runtimeService.completeLessonSession(
+    String(lessonDoc._id),
+    { session_id: "sess_99", student_id: "STU-3001", current_segment_order: 4 },
+    authUser,
+    { fetchImpl: mockFetch },
+  );
+  assert.equal(comp.status, "completed");
+  assert.equal(calls[2].body.current_segment_order, 4);
+});

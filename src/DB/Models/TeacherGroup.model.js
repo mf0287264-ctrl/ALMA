@@ -19,7 +19,20 @@ const groupLessonSchema = new mongoose.Schema(
     duration_minutes: { type: Number, default: 15 },
     programming_language: { type: String, default: "Python" },
     lesson_id: { type: String, default: null },
+    course_id: { type: String, default: null },
+    course_title: { type: String, default: null },
+    group_only: { type: Boolean, default: true },
     created_at: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const taskSubmissionSchema = new mongoose.Schema(
+  {
+    student_id: { type: mongoose.Schema.Types.ObjectId, ref: "Student", required: true },
+    student_name: { type: String, required: true },
+    response_text: { type: String, default: "" },
+    submitted_at: { type: Date, default: Date.now },
   },
   { _id: true }
 );
@@ -29,7 +42,11 @@ const groupTaskSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     description: { type: String, default: "" },
     due_date: { type: Date, default: null },
+    lesson_id: { type: String, default: null },
+    lesson_title: { type: String, default: null },
+    course_id: { type: String, default: null },
     status: { type: String, enum: ["assigned", "completed"], default: "assigned" },
+    submissions: [taskSubmissionSchema],
     created_at: { type: Date, default: Date.now },
   },
   { _id: true }
@@ -45,6 +62,7 @@ const teacherGroupSchema = new mongoose.Schema(
     teacher_id: { type: mongoose.Schema.Types.ObjectId, ref: "Teacher", required: true },
     teacher_name: { type: String, required: true },
     students: [{ type: mongoose.Schema.Types.ObjectId, ref: "Student" }],
+    courses: [{ type: mongoose.Schema.Types.ObjectId, ref: "Course" }],
     lessons: [groupLessonSchema],
     tasks: [groupTaskSchema],
     messages: [groupMessageSchema],

@@ -17,6 +17,7 @@ interface LiveInterruptModalProps {
   segmentOrder: number;
   sectionOrder: number;
   pausedAtSeconds?: number;
+  onArchetypeDetected?: (archetype: string) => void;
   onClose: () => void;
 }
 
@@ -45,6 +46,7 @@ export default function LiveInterruptModal({
   segmentOrder,
   sectionOrder,
   pausedAtSeconds = 0,
+  onArchetypeDetected,
   onClose,
 }: LiveInterruptModalProps) {
   const [status, setStatus] = useState<"connecting" | "connected" | "error">("connecting");
@@ -54,6 +56,11 @@ export default function LiveInterruptModal({
   const [textInput, setTextInput] = useState("");
   const [liveCaption, setLiveCaption] = useState("");
   const [ending, setEnding] = useState(false);
+  const [archetype, setArchetype] = useState<string | null>(null);
+  const onArchetypeRef = useRef(onArchetypeDetected);
+  useEffect(() => {
+    onArchetypeRef.current = onArchetypeDetected;
+  }, [onArchetypeDetected]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const interruptIdRef = useRef<string | null>(null);
@@ -83,6 +90,14 @@ export default function LiveInterruptModal({
         if (cancelled) return;
         const data = res.data?.data || res.data;
         interruptIdRef.current = data.interrupt_id || null;
+        const detectedArchetype =
+          typeof data?.memory_summary?.archetype === "string" && data.memory_summary.archetype.trim()
+            ? data.memory_summary.archetype.trim()
+            : null;
+        if (detectedArchetype) {
+          setArchetype(detectedArchetype);
+          onArchetypeRef.current?.(detectedArchetype);
+        }
 
         let wsUrl: string = data.ws_url;
         if (data.ephemeral_token && !wsUrl.includes("access_token=") && !wsUrl.includes("key=")) {
@@ -269,6 +284,12 @@ export default function LiveInterruptModal({
     try {
       wsRef.current?.close();
     } catch {}
+    const pendingStudent = pendingStudentTextRef.current.trim();
+    const pendingAlma = pendingAlmaTextRef.current.trim();
+    const finalTurns =
+      pendingStudent || pendingAlma
+        ? [...turns, { student_text: pendingStudent, alma_text: pendingAlma }]
+        : turns;
     const durationSeconds = Math.max(0, (Date.now() - startedAtRef.current) / 1000);
     if (sessionId) {
       try {
@@ -279,7 +300,7 @@ export default function LiveInterruptModal({
           current_section_order: sectionOrder,
           interrupt_id: interruptIdRef.current,
           duration_seconds: Number(durationSeconds.toFixed(1)),
-          turns,
+          turns: finalTurns,
         });
       } catch {}
     }
@@ -294,9 +315,17 @@ export default function LiveInterruptModal({
           <div className="flex items-center gap-3">
             <MangoIcon size={40} animated={status === "connected"} />
             <div>
-              <h3 className="text-base font-black text-[#10292e]">Live Voice Q&amp;A with ALMA</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-black text-[#10292e]">Live Voice Q&amp;A with ALMA</h3>
+                {archetype && (
+                  <span className="rounded-full border border-[#d2ede7] bg-[#e6f5f2] px-2.5 py-0.5 text-[10px] font-extrabold capitalize text-[#118a80]">
+                    {archetype.replace(/_/g, " ")}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-[#607274]">
-                Paused at segment {segmentOrder} · Gemini Live shared memory
+                Paused at segment {segmentOrder}
+                {pausedAtSeconds > 0 ? ` (${Math.round(pausedAtSeconds)}s)` : ""} · Gemini Live shared memory
               </p>
             </div>
           </div>

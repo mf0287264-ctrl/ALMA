@@ -107,6 +107,28 @@ class ParentsController {
     }
   }
 
+  async getDashboardSummary(req, res, next) {
+    try {
+      const parentId = req.authUser?._id;
+      const selectedChildId = req.query.child_id || req.query.childId || null;
+      const summary = await parentsService.getDashboardSummary(parentId, selectedChildId);
+      res.status(200).json({ success: true, data: summary });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async sendCheer(req, res, next) {
+    try {
+      const parentId = req.authUser?._id;
+      const { childId } = req.params;
+      const cheer = await parentsService.sendCheer(parentId, childId, req.body);
+      res.status(201).json({ success: true, data: cheer });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async sendMessage(req, res, next) {
     try {
       const parentId = req.authUser?._id;

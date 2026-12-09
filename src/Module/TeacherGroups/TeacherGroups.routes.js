@@ -22,16 +22,24 @@ router.post("/:id/students", authenticate, teacherGroupsController.addStudentDir
 // 6. Remove a student from group (Teacher only)
 router.delete("/:id/students/:studentId", authenticate, teacherGroupsController.removeStudent);
 
-// 7. Add generated lesson to group (Teacher only)
+// 7. Add or remove courses linked to group (Teacher only)
+router.post("/:id/courses", authenticate, teacherGroupsController.addCourse);
+router.delete("/:id/courses/:courseId", authenticate, teacherGroupsController.removeCourse);
+
+// 8. Add or remove lesson in group (Teacher only)
 router.post("/:id/lessons", authenticate, teacherGroupsController.addLesson);
+router.delete("/:id/lessons/:lessonId", authenticate, teacherGroupsController.removeLesson);
 
-// 8. Add task to group (Teacher only)
+// 9. Tasks: add, toggle status, delete (Teacher only), and submit (Student)
 router.post("/:id/tasks", authenticate, teacherGroupsController.addTask);
+router.patch("/:id/tasks/:taskId", authenticate, teacherGroupsController.updateTaskStatus);
+router.delete("/:id/tasks/:taskId", authenticate, teacherGroupsController.deleteTask);
+router.post("/:id/tasks/:taskId/submit", authenticate, teacherGroupsController.submitTask);
 
-// 9. Send message to group chat
+// 10. Send message to group chat
 router.post("/:id/messages", authenticate, teacherGroupsController.sendMessage);
 
-// 10. Get group chat message history
+// 11. Get group chat message history
 router.get("/:id/messages", authenticate, teacherGroupsController.getMessages);
 
 export default router;

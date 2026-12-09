@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Plus, Loader2, X, MessageSquare, Check, CheckCheck } from "lucide-react";
 import api from "@/services/api";
+import { emitNotificationsUpdated } from "@/lib/notifications-events";
 import { getProfileImageUrl } from "@/app/_Context/AuthContext";
 
 interface MessageThread {
@@ -124,6 +125,7 @@ export default function MessagesPopover({
   };
 
   const handleOpenConversation = (partnerIdentifier: string) => {
+    emitNotificationsUpdated();
     onClose();
     router.push(`/messages/${partnerIdentifier}`);
   };

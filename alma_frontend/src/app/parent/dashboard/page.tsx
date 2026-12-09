@@ -1,79 +1,61 @@
 "use client";
 
-import type { LessonSessionSummary, StrugglingConceptSummary } from "@/types/Parent.type";
-
+import type {
+  ChildProgress,
+  LinkedChildSummary,
+  ParentDashboardSummary,
+  StrugglingConceptSummary,
+} from "@/types/Parent.type";
 import { deferRequest } from "@/lib/defer-request";
+import { useAuth, getProfileImageUrl } from "@/app/_Context/AuthContext";
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useAuth } from "@/app/_Context/AuthContext";
 import api from "@/services/api";
 import {
   Flame,
   BookOpen,
   CheckCircle2,
   Clock,
-  ArrowRight,
-  AlertTriangle,
-  RotateCcw,
-  Sparkles,
+  Award,
   Loader2,
+  ArrowRight,
+  GraduationCap,
 } from "lucide-react";
-
-interface LinkedChild {
-  student_id: string;
-  _id: string;
-  first_name: string;
-  last_name: string;
-  student_code: string;
-  grade_level: string;
-  school_name?: string | null;
-  current_streak: number;
-  longest_streak: number;
-  lessons_completed: number;
-  checkpoint_accuracy?: number;
-  on_track?: boolean;
-  struggling_concepts?: Array<{
-    concept_id: string;
-    concept_label: string;
-    times_tested?: number;
-    times_wrong?: number;
-    last_diagnosed_misconception?: string | null;
-  }>;
-  weekly_activity?: Record<string, number>;
-  sessions?: LessonSessionSummary[];
-}
 
 export default function ParentOverviewPage() {
   const { user } = useAuth();
-  const [children, setChildren] = useState<LinkedChild[]>([]);
+  const [children, setChildren] = useState<LinkedChildSummary[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
-  const [activeChildDetails, setActiveChildDetails] = useState<LinkedChild | null>(null);
+  const [activeChildDetails, setActiveChildDetails] = useState<ChildProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
-  const parentFirstName = user?.first_name || (user?.name?.split(" ")[0]) || "Guardian";
+  const parentFirstName =
+    user?.first_name || user?.name?.split(" ")[0] || "Guardian";
 
-  const loadData = async () => {
+  const loadDashboard = async () => {
     setLoading(true);
     try {
-      // 1. Get linked children from database
-      const childrenRes = await api.get("/parents/children").catch(() => null);
-      let kids: LinkedChild[] = childrenRes?.data?.data || [];
+      const summaryRes = await api
+        .get<{ data?: ParentDashboardSummary }>("/parents/dashboard-summary")
+        .catch(() => null);
 
-      // If empty, try fetching via profile.children
-      if (kids.length === 0) {
-        const profRes = await api.get("/parents/profile").catch(() => null);
-        const childIds: string[] = profRes?.data?.data?.children || [];
-        if (childIds.length > 0) {
-          const detailPromises = childIds.map((cid) =>
-            api.get(`/parents/child/${cid}/progress`).then((r) => r.data?.data).catch(() => null)
-          );
-          const detailed = await Promise.all(detailPromises);
-          kids = detailed.filter(Boolean);
+      const summary = summaryRes?.data?.data;
+      if (summary) {
+        setChildren(summary.children || []);
+        if (summary.selected_child_id) {
+          setSelectedChildId(summary.selected_child_id);
         }
+        setActiveChildDetails(summary.selected_child_progress || null);
+        return;
       }
 
+      // Fallback to /parents/children
+      const childrenRes = await api.get("/parents/children").catch(() => null);
+      const kids: LinkedChildSummary[] = Array.isArray(childrenRes?.data?.data)
+        ? childrenRes.data.data
+        : [];
       setChildren(kids);
       if (kids.length > 0) {
         const firstId = kids[0]._id || kids[0].student_id;
@@ -89,7 +71,7 @@ export default function ParentOverviewPage() {
   const loadChildDetails = async (cid: string) => {
     setLoadingDetails(true);
     try {
-      const res = await api.get(`/parents/child/${cid}/progress`);
+      const res = await api.get<{ data?: ChildProgress }>(`/parents/child/${cid}/progress`);
       if (res.data?.data) {
         setActiveChildDetails(res.data.data);
       }
@@ -102,22 +84,28 @@ export default function ParentOverviewPage() {
 
   useEffect(() => {
     return deferRequest(() => {
-      loadData();
+      loadDashboard();
     });
   }, []);
 
-  useEffect(() => {
-    return deferRequest(() => {
-      if (selectedChildId) {
-      loadChildDetails(selectedChildId);
-      }
-    });
-  }, [selectedChildId]);
+  const handleSelectChild = (cid: string) => {
+    if (cid === selectedChildId) return;
+    setSelectedChildId(cid);
+    setActiveChildDetails(null);
+    void loadChildDetails(cid);
+  };
 
-  const activeChild =
-    activeChildDetails ||
-    children.find((c) => (c._id || c.student_id) === selectedChildId) ||
-    children[0];
+  const matchedDetails =
+    activeChildDetails &&
+    (activeChildDetails._id === selectedChildId ||
+      activeChildDetails.student_id === selectedChildId)
+      ? activeChildDetails
+      : null;
+
+  const selectedSummary =
+    children.find((c) => (c._id || c.student_id) === selectedChildId) || children[0];
+
+  const activeChild = matchedDetails || selectedSummary;
 
   const initials = (first?: string, last?: string) => {
     const f = (first || "").trim();
@@ -126,8 +114,7 @@ export default function ParentOverviewPage() {
     return `${f[0] || ""}${l[0] || ""}`.toUpperCase();
   };
 
-  // Real weekly activity counts from DB sessions
-  const weeklyCounts = activeChild?.weekly_activity || {
+  const weeklyCounts = matchedDetails?.weekly_activity || {
     Mon: 0,
     Tue: 0,
     Wed: 0,
@@ -139,8 +126,12 @@ export default function ParentOverviewPage() {
 
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const maxSessions = Math.max(...Object.values(weeklyCounts), 4);
-
   const strugglingList = activeChild?.struggling_concepts || [];
+  const enrolledCourses = matchedDetails?.enrolled_courses || [];
+  const totalSessions =
+    (matchedDetails?.sessions?.length ?? 0) +
+    (matchedDetails?.quiz_attempts?.length ?? 0) +
+    (matchedDetails?.assessment_submissions?.length ?? 0);
 
   return (
     <div className="p-6 md:p-10 max-w-7xl mx-auto space-y-8 select-none">
@@ -154,6 +145,14 @@ export default function ParentOverviewPage() {
             Here is how your children are learning in real time.
           </p>
         </div>
+
+        <Link
+          href="/parent/children"
+          className="self-start md:self-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#ffa11f] hover:bg-[#ff9505] text-[#10292e] text-xs font-extrabold transition-colors shadow-xs"
+        >
+          <span>Manage children</span>
+          <ArrowRight size={14} />
+        </Link>
       </div>
 
       {/* Child Selector Pills */}
@@ -168,7 +167,7 @@ export default function ParentOverviewPage() {
             return (
               <button
                 key={cid}
-                onClick={() => setSelectedChildId(cid)}
+                onClick={() => handleSelectChild(cid)}
                 className={`flex items-center gap-2.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
                   isSelected
                     ? "bg-[#fff7ee] text-[#10292e] border-2 border-[#ffa11f] shadow-xs"
@@ -184,6 +183,9 @@ export default function ParentOverviewPage() {
               </button>
             );
           })}
+          {loadingDetails && (
+            <Loader2 size={14} className="animate-spin text-[#ffa11f]" />
+          )}
         </div>
       )}
 
@@ -229,26 +231,35 @@ export default function ParentOverviewPage() {
               <CheckCircle2 size={16} />
             </div>
           </div>
-          <div className="mt-4">
+          <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl md:text-4xl font-extrabold text-[#10292e]">
-              {activeChild?.checkpoint_accuracy !== undefined ? `${activeChild.checkpoint_accuracy}%` : "—"}
+              {matchedDetails?.checkpoint_accuracy != null
+                ? `${matchedDetails.checkpoint_accuracy}%`
+                : "—"}
             </span>
+            {matchedDetails?.checkpoints_total ? (
+              <span className="text-xs font-bold text-[#7f9092]">
+                ({matchedDetails.checkpoints_correct}/{matchedDetails.checkpoints_total})
+              </span>
+            ) : null}
           </div>
         </div>
 
-        {/* Learning Sessions */}
+        {/* XP & Total Activity */}
         <div className="bg-white rounded-3xl p-6 border border-[#ece8de] shadow-2xs relative">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#7f9092]">Total sessions</span>
+            <span className="text-xs font-semibold text-[#7f9092]">XP & Activities</span>
             <div className="w-8 h-8 rounded-full bg-[#fdf2f8] flex items-center justify-center text-[#ec4899]">
               <Clock size={16} />
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl md:text-4xl font-extrabold text-[#10292e]">
-              {activeChild?.sessions?.length ?? 0}
+              {activeChild?.xp ?? 0}
             </span>
-            <span className="text-xs font-bold text-[#7f9092]">recorded</span>
+            <span className="text-xs font-bold text-[#7f9092]">
+              XP · {totalSessions} activities
+            </span>
           </div>
         </div>
       </div>
@@ -258,9 +269,7 @@ export default function ParentOverviewPage() {
         {/* My Children List Card */}
         <div className="lg:col-span-7 bg-white rounded-3xl p-6 md:p-7 border border-[#ece8de] shadow-2xs">
           <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-extrabold text-[#10292e]">My children</h2>
-            </div>
+            <h2 className="text-lg font-extrabold text-[#10292e]">My children</h2>
             <Link
               href="/parent/children"
               className="text-xs font-bold text-[#ffa11f] hover:underline"
@@ -288,22 +297,31 @@ export default function ParentOverviewPage() {
               children.map((child) => {
                 const cid = child._id || child.student_id;
                 const isOnTrack = (child.struggling_concepts || []).length <= 1;
+                const avatarUrl = getProfileImageUrl(child.profile_image);
                 return (
                   <div
                     key={cid}
                     className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-[#fffcf7] border border-[#f0ede4] gap-4"
                   >
                     <div className="flex items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-full flex items-center justify-center font-black text-sm shrink-0 bg-[#e2f7ed] text-[#118a80]">
-                        {initials(child.first_name, child.last_name)}
+                      <div className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center font-black text-sm shrink-0 bg-[#e2f7ed] text-[#118a80]">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={`${child.first_name} ${child.last_name}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          initials(child.first_name, child.last_name)
+                        )}
                       </div>
                       <div>
                         <h3 className="font-extrabold text-sm text-[#10292e]">
                           {child.first_name} {child.last_name}
                         </h3>
                         <p className="text-xs text-[#7f9092] mt-0.5">
-                          {child.grade_level ? `${child.grade_level} · ` : ""}{child.student_code} ·{" "}
-                          {child.current_streak || 0}-day streak ·{" "}
+                          {child.grade_level ? `${child.grade_level} · ` : ""}
+                          {child.student_code} · {child.current_streak || 0}-day streak ·{" "}
                           {child.lessons_completed || 0} lessons
                         </p>
                       </div>
@@ -320,7 +338,7 @@ export default function ParentOverviewPage() {
                         {isOnTrack ? "On track" : "Needs support"}
                       </span>
                       <button
-                        onClick={() => setSelectedChildId(cid)}
+                        onClick={() => handleSelectChild(cid)}
                         className="px-4 py-1.5 rounded-full border border-[#10292e] text-[#10292e] text-xs font-bold hover:bg-[#10292e] hover:text-white transition-colors cursor-pointer"
                       >
                         View
@@ -338,9 +356,17 @@ export default function ParentOverviewPage() {
           <div>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-[#10292e]">Weekly activity</h2>
+              {selectedChildId && (
+                <Link
+                  href={`/parent/activity?childId=${selectedChildId}`}
+                  className="text-xs font-bold text-[#118a80] hover:underline"
+                >
+                  Details →
+                </Link>
+              )}
             </div>
             <p className="text-xs text-[#7f9092] mt-1 font-medium">
-              Real lesson sessions completed per day from database
+              Lessons, quizzes, and assessments completed over the last 7 days
             </p>
           </div>
 
@@ -369,12 +395,62 @@ export default function ParentOverviewPage() {
         </div>
       </div>
 
+      {/* Enrolled Courses Progress */}
+      {enrolledCourses.length > 0 && (
+        <div className="bg-white rounded-3xl p-6 md:p-7 border border-[#ece8de] shadow-2xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <GraduationCap size={18} className="text-[#118a80]" />
+              <h2 className="text-lg font-extrabold text-[#10292e]">
+                Enrolled courses · {activeChild?.first_name}
+              </h2>
+            </div>
+            <Link
+              href={`/parent/progress?childId=${selectedChildId}`}
+              className="text-xs font-bold text-[#ffa11f] hover:underline"
+            >
+              Full progress →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {enrolledCourses.map((course) => (
+              <div
+                key={course.course_id}
+                className="p-4 rounded-2xl bg-[#fffcf7] border border-[#f0ede4] space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-extrabold text-sm text-[#10292e]">{course.title}</h3>
+                  <span className="text-xs font-black text-[#118a80] shrink-0">
+                    {course.progress_percent}%
+                  </span>
+                </div>
+                <div className="w-full bg-[#ece8de] h-2 rounded-full overflow-hidden">
+                  <div
+                    style={{ width: `${course.progress_percent}%` }}
+                    className="h-full bg-[#118a80] rounded-full transition-all duration-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[#7f9092]">
+                  <span>
+                    {course.completed_lessons} / {course.total_lessons} lessons
+                  </span>
+                  {course.is_completed && (
+                    <span className="inline-flex items-center gap-1 text-[#118a80] font-bold">
+                      <Award size={12} /> Completed
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Bottom Section: Needs Attention */}
       <div className="bg-white rounded-3xl p-6 md:p-7 border border-[#ece8de] shadow-2xs">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-extrabold text-[#10292e]">Needs attention</h2>
-          </div>
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+          <h2 className="text-lg font-extrabold text-[#10292e]">Needs attention</h2>
           <span className="text-xs text-[#7f9092]">
             Derived from diagnostic checkpoints and struggling concepts
           </span>
@@ -389,11 +465,16 @@ export default function ParentOverviewPage() {
               >
                 <div>
                   <p className="font-extrabold text-sm text-[#9f1239]">
-                    {activeChild?.first_name || "Your child"} is working on &quot;{sc.concept_label || sc.concept_id}&quot;
+                    {activeChild?.first_name || "Your child"} is working on &quot;
+                    {sc.concept_label || sc.concept_id}&quot;
                   </p>
                   <p className="text-xs text-[#be123c] mt-0.5">
-                    {sc.times_wrong ? `Challenged on ${sc.times_wrong} checkpoint${sc.times_wrong > 1 ? "s" : ""}` : "Identified for review"}
-                    {sc.last_diagnosed_misconception ? ` · Note: ${sc.last_diagnosed_misconception}` : ""}
+                    {sc.times_wrong
+                      ? `Challenged on ${sc.times_wrong} checkpoint${sc.times_wrong > 1 ? "s" : ""}`
+                      : "Identified for review"}
+                    {sc.last_diagnosed_misconception
+                      ? ` · Note: ${sc.last_diagnosed_misconception}`
+                      : ""}
                   </p>
                 </div>
                 <Link
@@ -407,11 +488,10 @@ export default function ParentOverviewPage() {
           </div>
         ) : (
           <div className="p-5 rounded-2xl bg-[#f0fbf8] border border-[#d2f1e8] text-center">
-            <p className="font-extrabold text-sm text-[#118a80]">
-              All concepts on track!
-            </p>
+            <p className="font-extrabold text-sm text-[#118a80]">All concepts on track!</p>
             <p className="text-xs text-[#607274] mt-1">
-              {activeChild?.first_name ? `${activeChild.first_name} has` : "Your child has"} no active learning roadblocks.
+              {activeChild?.first_name ? `${activeChild.first_name} has` : "Your child has"} no
+              active learning roadblocks.
             </p>
           </div>
         )}

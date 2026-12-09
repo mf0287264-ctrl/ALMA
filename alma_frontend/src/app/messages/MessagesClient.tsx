@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import api from "@/services/api";
+import { emitNotificationsUpdated } from "@/lib/notifications-events";
 import { useAuth, getProfileImageUrl } from "@/app/_Context/AuthContext";
 import {
   Inbox,
@@ -128,6 +129,7 @@ export default function MessagesClient({ initialPartnerId }: MessagesClientProps
         if (res.data?.success && res.data?.data) {
           setActivePartner(res.data.data.partner);
           setMessages(res.data.data.messages || []);
+          emitNotificationsUpdated();
         }
       } catch (err: unknown) {
         console.error("Error loading conversation:", err);

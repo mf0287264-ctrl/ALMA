@@ -88,6 +88,40 @@ class TeacherGroupsController {
     }
   }
 
+  async addCourse(req, res, next) {
+    try {
+      const group = await teacherGroupsService.addCourseToGroup(
+        req.authUser,
+        req.params.id,
+        req.body
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Course added to class group",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async removeCourse(req, res, next) {
+    try {
+      const group = await teacherGroupsService.removeCourseFromGroup(
+        req.authUser,
+        req.params.id,
+        req.params.courseId
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Course removed from class group",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async addLesson(req, res, next) {
     try {
       const group = await teacherGroupsService.addLessonToGroup(
@@ -105,6 +139,23 @@ class TeacherGroupsController {
     }
   }
 
+  async removeLesson(req, res, next) {
+    try {
+      const group = await teacherGroupsService.removeLessonFromGroup(
+        req.authUser,
+        req.params.id,
+        req.params.lessonId
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Lesson removed from class group",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async addTask(req, res, next) {
     try {
       const group = await teacherGroupsService.addTaskToGroup(
@@ -115,6 +166,59 @@ class TeacherGroupsController {
       return res.status(200).json({
         success: true,
         message: "Task assigned to class group",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async updateTaskStatus(req, res, next) {
+    try {
+      const group = await teacherGroupsService.updateTaskStatus(
+        req.authUser,
+        req.params.id,
+        req.params.taskId,
+        req.body?.status
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Task status updated",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async deleteTask(req, res, next) {
+    try {
+      const group = await teacherGroupsService.deleteTaskFromGroup(
+        req.authUser,
+        req.params.id,
+        req.params.taskId
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Task deleted from class group",
+        data: group,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async submitTask(req, res, next) {
+    try {
+      const group = await teacherGroupsService.submitTask(
+        req.authUser,
+        req.params.id,
+        req.params.taskId,
+        req.body
+      );
+      return res.status(200).json({
+        success: true,
+        message: "Task submitted successfully",
         data: group,
       });
     } catch (err) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ArrowRight, Check, Pause, Play, RotateCcw } from "lucide-react";
 import type { Payload, WhiteboardPart } from "@/types/Whiteboard.type";
 import { toWhiteboardPart } from "@/utils/toWhiteboardPart";
@@ -11,7 +11,12 @@ import { getBoardState, getCaptions, getChapters, type Chapter } from "./playbac
 import { useLessonClock } from "./useLessonClock";
 import Whiteboard from "./Whiteboard";
 import Confetti from "./Confetti";
-import { useAudioNarration, type AudioNarrationStatus } from "./useAudioNarration";
+import {
+  useAudioNarration,
+  type AudioNarrationStatus,
+  type AudioTrack,
+  type AudioTrackStage,
+} from "./useAudioNarration";
 
 interface WhiteboardPlayerProps {
   /** A lesson part ({ scenes }), a full lesson ({ parts }) or a generator visual_sequence. */
@@ -40,6 +45,14 @@ interface WhiteboardPlayerProps {
   audioError?: string | null;
   /** Callback to retry fetching or generating AI audio. */
   onRetryAudio?: () => void;
+  /** Ordered audio tracks for sequential narration (prefix -> core -> suffix). */
+  audioTracks?: AudioTrack[];
+  /** Notifies the host whenever the active narration stage changes. */
+  onActiveTrackStageChange?: (stage: AudioTrackStage | null) => void;
+  /** Reports elapsed playback time in seconds. */
+  onElapsedChange?: (elapsedSeconds: number) => void;
+  /** Incrementing signal to pause playback externally (e.g., before opening Live Voice Q&A). */
+  externalPauseSignal?: number;
 }
 
 /** Plays one lesson part: board, ALMA's captions and the controls. */
@@ -64,6 +77,10 @@ function Player({
   audioLoading = false,
   audioError = null,
   onRetryAudio,
+  audioTracks,
+  onActiveTrackStageChange,
+  onElapsedChange,
+  externalPauseSignal = 0,
 }: Omit<WhiteboardPlayerProps, "lesson"> & { part: WhiteboardPart }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const captions = useMemo(() => getCaptions(part.scenes), [part.scenes]);
@@ -80,12 +97,31 @@ function Player({
   const stops = useMemo(() => part.scenes.filter((scene) => scene.action_type === "sandbox_question" && !answered.includes(scene.id)).map((scene) => scene.time_offset), [part.scenes, answered]);
   const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
 
+  const onEndRef = useRef(onEnd);
+  useEffect(() => {
+    onEndRef.current = onEnd;
+  }, [onEnd]);
+  const isSequenceActiveRef = useRef(false);
+  const voiceOnRef = useRef(voiceOn);
+  useEffect(() => {
+    voiceOnRef.current = voiceOn;
+  }, [voiceOn]);
+  const pendingEndRef = useRef(false);
+
+  const handleClockEnd = useCallback(() => {
+    if (voiceOnRef.current && isSequenceActiveRef.current) {
+      pendingEndRef.current = true;
+      return;
+    }
+    onEndRef.current?.();
+  }, []);
+
   const { elapsed, status, speed, timeline, play, pause, seek, restart, setSpeed } = useLessonClock({
     duration: part.duration_seconds,
     autoplay,
     gates,
     stops,
-    onEnd,
+    onEnd: handleClockEnd,
   });
 
   const board = useMemo(() => getBoardState(part.scenes, elapsed), [part.scenes, elapsed]);
@@ -95,6 +131,7 @@ function Player({
 
   const audio = useAudioNarration({
     url: part.audio_url,
+    tracks: audioTracks,
     elapsed,
     playing,
     enabled: voiceOn,
@@ -102,14 +139,46 @@ function Player({
     revision: timeline.revision,
   });
 
+  useEffect(() => {
+    isSequenceActiveRef.current = audio.isSequenceActive;
+  }, [audio.isSequenceActive]);
+
+  useEffect(() => {
+    if (status !== "ended") {
+      pendingEndRef.current = false;
+      return;
+    }
+    if (pendingEndRef.current && (!audio.isSequenceActive || !voiceOn)) {
+      pendingEndRef.current = false;
+      onEndRef.current?.();
+    }
+  }, [audio.isSequenceActive, status, voiceOn]);
+
+  useEffect(() => {
+    onElapsedChange?.(elapsed);
+  }, [elapsed, onElapsedChange]);
+
+  useEffect(() => {
+    onActiveTrackStageChange?.(audio.activeStage);
+  }, [audio.activeStage, onActiveTrackStageChange]);
+
+  const prevPauseSignalRef = useRef(externalPauseSignal);
+  useEffect(() => {
+    if (externalPauseSignal && externalPauseSignal !== prevPauseSignalRef.current) {
+      prevPauseSignalRef.current = externalPauseSignal;
+      pause();
+    }
+  }, [externalPauseSignal, pause]);
+
+  const hasAnyAudio = Boolean(part.audio_url) || Boolean(audioTracks && audioTracks.length > 0);
   const effectiveAudioStatus: AudioNarrationStatus = audioLoading
     ? "loading"
-    : audioError && !part.audio_url
+    : audioError && !hasAnyAudio
       ? "error"
       : audio.status;
   const effectiveAudioError = audioError || audio.error;
   const handleRetryAudio = () => {
-    if (part.audio_url) audio.retry();
+    if (hasAnyAudio) audio.retry();
     onRetryAudio?.();
   };
 

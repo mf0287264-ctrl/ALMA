@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -29,10 +29,10 @@ import LessonBlocks from "@/components/lessons/LessonBlocks";
 import LessonCheckpoint, { type CheckpointEvalResult } from "@/components/lessons/LessonCheckpoint";
 import AskAlmaPanel from "@/components/lessons/AskAlmaPanel";
 import LiveInterruptModal from "@/components/lessons/LiveInterruptModal";
-import { WhiteboardPlayer } from "@/components/whiteboard";
-import type { LessonDocument, LessonSection, PlayerLesson, SpeechSegment } from "@/types/Lesson.type";
+import { WhiteboardPlayer, type AudioTrack, type AudioTrackStage } from "@/components/whiteboard";
+import type { LessonDocument, PlayerLesson } from "@/types/Lesson.type";
 import { hasWhiteboard, toPlayerLesson } from "@/utils/toPlayerLesson";
-import { stripWhiteboardMarkdown } from "@/utils/toWhiteboardPart";
+import { buildSyncedBoard, getSegmentsForSection } from "@/utils/syncedBoard";
 import {
   checkpointPassed,
   emptyLessonProgress,
@@ -67,350 +67,47 @@ function LoadingLesson() {
   );
 }
 
-function pickFigureIcon(text: string): string {
-  const s = text.toLowerCase();
-  if (/\b(loop|for\b|while\b|iterat|repeat|range)\b/.test(s)) return "cycle";
-  if (/\b(search|find|binary|linear)\b/.test(s)) return "search";
-  if (/\b(sort|order|list|array|stack|queue|data)\b/.test(s)) return "database";
-  if (/\b(function|def\b|variable|code|syntax|python|program|algorithm)\b/.test(s)) return "chip";
-  if (/\b(ai|machine|learn|model|neural|brain)\b/.test(s)) return "brain";
-  if (/\b(condition|if\b|boolean|logic|branch)\b/.test(s)) return "target";
-  return "lightbulb";
-}
-
-function normalizeTopicKey(value?: string | null): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-/** Match ALL AI speech segments belonging to a section by topic_title (plus Intro on first, Conclusion on last). */
-function getSegmentsForSection(
-  lesson: PlayerLesson,
-  section: LessonSection,
-  sectionIndex: number,
-): SpeechSegment[] {
-  const all = Array.isArray(lesson.segments) ? lesson.segments : [];
-  if (all.length === 0) {
-    return [
-      {
-        order_in_lesson: section.order || sectionIndex + 1,
-        title: section.title,
-        topic_title: section.title,
-        narration_text: "",
-        est_seconds: 45,
-      },
-    ];
-  }
-
-  const targetKey = normalizeTopicKey(section.title);
-  const matched = all.filter((seg) => {
-    const segKey = normalizeTopicKey(seg.topic_title || seg.title);
-    if (!segKey || !targetKey) return false;
-    return segKey === targetKey || segKey.includes(targetKey) || targetKey.includes(segKey);
-  });
-
-  const result: SpeechSegment[] = [];
-  const seen = new Set<number>();
-  const add = (seg: SpeechSegment) => {
-    if (!seen.has(seg.order_in_lesson)) {
-      seen.add(seg.order_in_lesson);
-      result.push(seg);
-    }
-  };
-
-  if (sectionIndex === 0) {
-    all
-      .filter((s) => /^intro/i.test(normalizeTopicKey(s.topic_title || s.title)))
-      .forEach(add);
-  }
-
-  if (matched.length > 0) {
-    matched.forEach(add);
-  } else {
-    const byOrder = all.find(
-      (s) => Number(s.order_in_lesson) === Number(section.order || sectionIndex + 1),
-    );
-    if (byOrder) add(byOrder);
-  }
-
-  if (sectionIndex === lesson.sections.length - 1) {
-    all
-      .filter((s) => /^(conclusion|summary|next steps|wrap up)/i.test(normalizeTopicKey(s.topic_title || s.title)))
-      .forEach(add);
-  }
-
-  if (result.length === 0) {
-    return [
-      {
-        order_in_lesson: section.order || sectionIndex + 1,
-        title: section.title,
-        topic_title: section.title,
-        narration_text: "",
-        est_seconds: 45,
-      },
-    ];
-  }
-  return result.sort((a, b) => a.order_in_lesson - b.order_in_lesson);
-}
-
-function extractKeyTerms(rawText: string, fallbackObjectives?: string[]): string[] {
-  const terms: string[] = [];
-  const boldMatches = rawText.matchAll(/\*\*([^*]{2,42})\*\*/g);
-  for (const m of boldMatches) {
-    const clean = stripWhiteboardMarkdown(m[1]);
-    if (clean && !terms.some((t) => t.toLowerCase() === clean.toLowerCase())) {
-      terms.push(clean);
-    }
-    if (terms.length >= 3) break;
-  }
-  if (terms.length < 3 && Array.isArray(fallbackObjectives)) {
-    for (const obj of fallbackObjectives) {
-      const clean = stripWhiteboardMarkdown(obj);
-      if (clean && !terms.includes(clean)) {
-        terms.push(clean.length > 36 ? `${clean.slice(0, 35).trimEnd()}…` : clean);
-      }
-      if (terms.length >= 3) break;
-    }
-  }
-  return terms.slice(0, 3);
-}
-
-function extractCallout(rawText: string): { label: string; text: string } | null {
-  const clean = stripWhiteboardMarkdown(rawText);
-  const tipMatch = clean.match(/\b(Tip|Pro-tip):\s*(.+)$/i);
-  if (tipMatch) {
-    return {
-      label: "Tip",
-      text: tipMatch[2].slice(0, 140) + (tipMatch[2].length > 140 ? "…" : ""),
-    };
-  }
-  const noteMatch = clean.match(/\bNote:\s*([^]+?)(?=\bTip:|$)/i);
-  if (noteMatch) {
-    const body = noteMatch[1].trim();
-    return {
-      label: "Note",
-      text: body.slice(0, 140) + (body.length > 140 ? "…" : ""),
-    };
-  }
-  return null;
-}
-
-function buildSyncedBoard(
-  rawBoard: Record<string, unknown>,
-  lesson: PlayerLesson,
-  section: LessonSection,
-  index: number,
-  audioUrl: string | null,
-  aiNarration: string | null,
-  activeSegment: SpeechSegment | undefined,
-  partIndex: number,
-  totalParts: number,
-): Record<string, unknown> {
-  const rawText = aiNarration || activeSegment?.narration_text || "";
-  const cleanNarration = stripWhiteboardMarkdown(rawText);
-  const aiSentences = cleanNarration
-    ? cleanNarration.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean)
-    : [];
-
-  const estDuration =
-    Number(activeSegment?.est_seconds) ||
-    Math.max(12, Math.round((cleanNarration.split(/\s+/).filter(Boolean).length / 2.5) + 2)) ||
-    Number(rawBoard.duration_seconds) ||
-    35;
-
-  // Determine if this part should feature the real course code block.
-  const firstCodeBlock = section.blocks?.find(
-    (b) => b.type === "code" && typeof b.code === "string" && b.code.trim(),
-  );
-  const segmentMentionsCode =
-    Boolean(activeSegment?.attached_code?.trim()) ||
-    /\b(code|line by line|print|range\(|for |def |list called|indent|syntax|loop statement|execute)/i.test(cleanNarration);
-  const aiCode =
-    activeSegment?.attached_code?.trim() ||
-    (segmentMentionsCode ? firstCodeBlock?.code?.trim() : "") ||
-    "";
-  const aiCodeLang =
-    activeSegment?.attached_code_language ||
-    firstCodeBlock?.language ||
-    lesson.programming_language ||
-    "Python";
-  const aiOutput = firstCodeBlock?.expected_output?.trim() || "";
-
-  // Build clean, course-specific whiteboard scenes directly from this AI segment's content.
-  const headingTitle = stripWhiteboardMarkdown(
-    activeSegment?.title || section.title || lesson.topic,
-  );
-  const partBadge =
-    totalParts > 1 ? `Part ${partIndex + 1} of ${totalParts} · ${lesson.programming_language || "Lesson"}` : lesson.programming_language || "Lesson";
-
-  const scenes: Record<string, unknown>[] = [
-    {
-      id: `ai-hdr-${index}-${partIndex}`,
-      time_offset: 0,
-      action_type: "draw_text",
-      payload: {
-        content: headingTitle,
-        position: [400, 50],
-        style: { fontSize: 24, fontWeight: 800, textAnchor: "middle", maxWidth: 700, maxLines: 1 },
-      },
-    },
-    {
-      id: `ai-line-${index}-${partIndex}`,
-      time_offset: 0,
-      action_type: "draw_line",
-      payload: {
-        from: [330, 66],
-        to: [470, 66],
-        style: { color: "#ffa11f", strokeWidth: 4 },
-      },
-    },
-    {
-      id: `ai-badge-${index}-${partIndex}`,
-      time_offset: 0,
-      action_type: "draw_badge",
-      payload: {
-        text: partBadge,
-        position: [400, 92],
-        style: { fill: "#e6f5f2", color: "#118a80" },
-      },
-    },
-  ];
-
-  const callout = extractCallout(rawText);
-  const keyTerms = extractKeyTerms(rawText, section.covers_objectives);
-
-  if (aiCode) {
-    // Show the real AI code figure + expected output terminal directly on the board.
-    scenes.push({
-      id: `ai-code-${index}-${partIndex}`,
-      time_offset: 0,
-      action_type: "draw_code_block",
-      payload: {
-        code: aiCode,
-        language: aiCodeLang,
-        ...(aiOutput ? { output: aiOutput } : {}),
-        position: [120, 128],
-        width: 560,
-        title: `${aiCodeLang} · ${stripWhiteboardMarkdown(section.title)}`,
-      },
-    });
-    if (keyTerms.length > 0) {
-      const cardW = Math.min(210, Math.floor(660 / keyTerms.length) - 16);
-      const startX = Math.round((800 - (keyTerms.length * cardW + (keyTerms.length - 1) * 16)) / 2);
-      keyTerms.forEach((term, tIdx) => {
-        scenes.push({
-          id: `ai-term-${index}-${partIndex}-${tIdx}`,
-          time_offset: Math.round((1.5 + tIdx * 3.5) * 100) / 100,
-          action_type: "draw_rect",
-          payload: {
-            x: startX + tIdx * (cardW + 16),
-            y: 410,
-            width: cardW,
-            height: 44,
-            label: term,
-            style: { fill: "#fff8ec", stroke: "#ffa11f", rx: 22, fontSize: 13 },
-          },
-        });
-      });
-    }
-  } else {
-    // Concept / Note / Tip visual figure derived from this segment's real AI text.
-    scenes.push({
-      id: `ai-icon-${index}-${partIndex}`,
-      time_offset: 0,
-      action_type: "draw_object",
-      payload: {
-        object_type: pickFigureIcon(`${headingTitle} ${section.purpose || ""} ${cleanNarration.slice(0, 160)}`),
-        position: [352, 122],
-        size: [92, 92],
-      },
-    });
-
-    const summaryText = stripWhiteboardMarkdown(
-      callout ? `${callout.label}: ${callout.text}` : section.purpose || aiSentences[0] || headingTitle,
-    );
-    scenes.push({
-      id: `ai-summary-${index}-${partIndex}`,
-      time_offset: 0.4,
-      action_type: callout ? "draw_callout" : "draw_rect",
-      payload: callout
-        ? {
-            content: `${callout.label}: ${callout.text}`,
-            position: [110, 238],
-            width: 580,
-            style: { bg: "#fff8ec", stroke: "#ffa11f", fontSize: 15 },
-          }
-        : {
-            x: 110,
-            y: 236,
-            width: 580,
-            height: 92,
-            label: summaryText.length > 145 ? `${summaryText.slice(0, 144).trimEnd()}…` : summaryText,
-            style: { fill: "#f7fbfa", stroke: "#118a80", rx: 18, fontSize: 15 },
-          },
-    });
-
-    if (keyTerms.length > 0) {
-      const cardW = Math.min(210, Math.floor(660 / keyTerms.length) - 16);
-      const startX = Math.round((800 - (keyTerms.length * cardW + (keyTerms.length - 1) * 16)) / 2);
-      keyTerms.forEach((term, tIdx) => {
-        scenes.push({
-          id: `ai-term-${index}-${partIndex}-${tIdx}`,
-          time_offset: Math.round((1.5 + tIdx * 3.0) * 100) / 100,
-          action_type: "draw_rect",
-          payload: {
-            x: startX + tIdx * (cardW + 16),
-            y: 374,
-            width: cardW,
-            height: 48,
-            label: term,
-            style: { fill: "#fff8ec", stroke: "#ffa11f", rx: 24, fontSize: 14 },
-          },
-        });
-      });
-    }
-  }
-
-  // Sync captions sentence-by-sentence to the true AI spoken narration.
-  if (aiSentences.length > 0) {
-    const totalWords = aiSentences.reduce((sum, s) => sum + s.split(/\s+/).length, 0) || 1;
-    const totalSpan = Math.max(estDuration - 0.8, aiSentences.length * 2.2);
-    let cursor = 0.2;
-    aiSentences.forEach((sentence, idx) => {
-      const words = sentence.split(/\s+/).length;
-      const segDuration = Math.max(1.8, (words / totalWords) * totalSpan);
-      scenes.push({
-        id: `ai-cap-${index}-${partIndex}-${idx}`,
-        time_offset: Math.round(cursor * 100) / 100,
-        action_type: "draw_caption",
-        payload: {
-          content: sentence,
-          index: idx,
-          total: aiSentences.length,
-          estimatedDurationSeconds: Math.round(segDuration * 100) / 100,
-        },
-      });
-      cursor += segDuration;
-    });
-  }
-
-  return {
-    ...rawBoard,
-    id: `${lesson._id}-v${lesson.version_no}-sec${index}-part${partIndex}`,
-    title: headingTitle,
-    narration: cleanNarration || rawBoard.narration || null,
-    duration_seconds: estDuration,
-    scenes,
-    ...(audioUrl ? { audio_url: audioUrl } : {}),
-  };
-}
-
 interface OpenLesson {
   lesson: PlayerLesson;
   progress: LessonProgress;
   storageKey: string;
+}
+
+interface AdaptiveBannerState {
+  studentName: string;
+  streak: number;
+  greetingText: string | null;
+  strugglingConcepts: string[];
+  archetype: string | null;
+}
+
+interface SegmentAudioBundle {
+  prefix_text: string | null;
+  prefix_audio_url: string | null;
+  core_text: string | null;
+  core_audio_url: string | null;
+  suffix_text: string | null;
+  suffix_audio_url: string | null;
+}
+
+const EMPTY_SEGMENT_BUNDLE: SegmentAudioBundle = {
+  prefix_text: null,
+  prefix_audio_url: null,
+  core_text: null,
+  core_audio_url: null,
+  suffix_text: null,
+  suffix_audio_url: null,
+};
+
+function formatArchetypeLabel(archetype: string): string {
+  const cleaned = archetype.replace(/_/g, " ").trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "";
+}
+
+function stageLabel(stage: AudioTrackStage): string {
+  if (stage === "prefix") return "Coach intro";
+  if (stage === "suffix") return "Wrap-up";
+  return "Lesson";
 }
 
 function LessonPlayerContent() {
@@ -425,19 +122,35 @@ function LessonPlayerContent() {
   const [completing, setCompleting] = useState(false);
   const [view, setView] = useState<"watch" | "read">("watch");
   const [runtimeSessionId, setRuntimeSessionId] = useState<string | null>(null);
-  const [greetingBanner, setGreetingBanner] = useState<{ text: string; streak: number } | null>(null);
-  const [segmentAudioUrl, setSegmentAudioUrl] = useState<string | null>(null);
-  const [segmentNarration, setSegmentNarration] = useState<string | null>(null);
+  const [adaptiveBanner, setAdaptiveBanner] = useState<AdaptiveBannerState | null>(null);
+  const [usePersonalized, setUsePersonalized] = useState(true);
+  const [segmentBundle, setSegmentBundle] = useState<SegmentAudioBundle>(EMPTY_SEGMENT_BUNDLE);
+  const [activeAudioStage, setActiveAudioStage] = useState<AudioTrackStage | null>(null);
   const [segmentIdx, setSegmentIdx] = useState(0);
   const [autoPlayPart, setAutoPlayPart] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [audioRetryNonce, setAudioRetryNonce] = useState(0);
-  const audioCacheRef = useRef<Map<string, { url: string; text: string | null }>>(new Map());
+  const audioCacheRef = useRef<Map<string, SegmentAudioBundle>>(new Map());
+  const currentElapsedRef = useRef<number>(0);
+  const readAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [readTrackState, setReadTrackState] = useState<{ key: string; index: number }>({
+    key: "",
+    index: 0,
+  });
+  const [pauseSignal, setPauseSignal] = useState(0);
+  const [livePausedAtSeconds, setLivePausedAtSeconds] = useState(0);
   const [askOpen, setAskOpen] = useState(false);
   const [askInitialQuestion, setAskInitialQuestion] = useState("");
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
+  const [linkedPractice, setLinkedPractice] = useState<{ practice_id: string; topic: string; exercises?: unknown[] }[]>([]);
+  const [linkedAssignments, setLinkedAssignments] = useState<{ _id: string; title: string; questions?: unknown[] }[]>([]);
   const checkpointRef = useRef<HTMLDivElement>(null);
+
+  const sessionNameRef = useRef(session?.user?.name);
+  useEffect(() => {
+    sessionNameRef.current = session?.user?.name;
+  }, [session?.user?.name]);
 
   useEffect(() => {
     if (status === "loading") return;
@@ -509,10 +222,41 @@ function LessonPlayerContent() {
             const rt = startRes.data?.data || startRes.data;
             if (!controller.signal.aborted && rt?.session_id) {
               setRuntimeSessionId(rt.session_id);
-              if (rt.personalized_wrapper?.prefix_audio_text) {
-                setGreetingBanner({
-                  text: rt.personalized_wrapper.prefix_audio_text,
-                  streak: rt.personalized_wrapper.streak || 0,
+              const wrapper = rt.personalized_wrapper;
+              const rtStudent = rt.student;
+              if (wrapper || rtStudent) {
+                const rawConcepts = Array.isArray(wrapper?.struggling_concepts_addressed)
+                  ? wrapper.struggling_concepts_addressed
+                  : [];
+                const strugglingConcepts = rawConcepts
+                  .map((item: unknown) =>
+                    typeof item === "string"
+                      ? item.trim()
+                      : item && typeof item === "object"
+                        ? String(
+                            (item as { concept_label?: unknown; concept_id?: unknown }).concept_label ||
+                              (item as { concept_id?: unknown }).concept_id ||
+                              "",
+                          ).trim()
+                        : "",
+                  )
+                  .filter(Boolean);
+                setAdaptiveBanner({
+                  studentName:
+                    wrapper?.student_name ||
+                    rtStudent?.first_name ||
+                    sessionNameRef.current?.split(" ")[0] ||
+                    "Learner",
+                  streak: Number(wrapper?.streak ?? rtStudent?.current_streak ?? 0),
+                  greetingText:
+                    typeof wrapper?.prefix_audio_text === "string" && wrapper.prefix_audio_text.trim()
+                      ? wrapper.prefix_audio_text.trim()
+                      : null,
+                  strugglingConcepts,
+                  archetype:
+                    typeof rtStudent?.archetype === "string" && rtStudent.archetype.trim()
+                      ? rtStudent.archetype.trim()
+                      : null,
                 });
               }
               void api
@@ -571,41 +315,57 @@ function LessonPlayerContent() {
   })();
 
   useEffect(() => {
+    currentElapsedRef.current = 0;
+
     if (!activeLessonId || !session?.backendId) {
-      setSegmentAudioUrl(null);
-      setSegmentNarration(null);
-      setAudioLoading(false);
-      setAudioError(null);
       return;
     }
 
-    const cacheKey = `${activeLessonId}:${activeVersionNo}:${activeSegmentOrder}`;
+    const cacheKey = `${activeLessonId}:${activeVersionNo}:${activeSegmentOrder}:${usePersonalized ? "p1" : "p0"}`;
     const fallbackText = activeSegment?.narration_text ?? null;
 
-    // Reuse embedded or client-cached AI voice audio without making an extra API call.
     if (audioRetryNonce === 0) {
       const cached = audioCacheRef.current.get(cacheKey);
       if (cached) {
-        setSegmentAudioUrl(cached.url);
-        setSegmentNarration(cached.text ?? fallbackText);
-        setAudioLoading(false);
-        setAudioError(null);
+        queueMicrotask(() => {
+          setActiveAudioStage(null);
+          setSegmentBundle(cached);
+          setAudioLoading(false);
+          setAudioError(null);
+        });
         return;
       }
-      if (embeddedAudioUrl) {
-        audioCacheRef.current.set(cacheKey, { url: embeddedAudioUrl, text: fallbackText });
-        setSegmentAudioUrl(embeddedAudioUrl);
-        setSegmentNarration(fallbackText);
-        setAudioLoading(false);
-        setAudioError(null);
+      if (!usePersonalized && embeddedAudioUrl) {
+        const coreOnly: SegmentAudioBundle = {
+          prefix_text: null,
+          prefix_audio_url: null,
+          core_text: fallbackText,
+          core_audio_url: embeddedAudioUrl,
+          suffix_text: null,
+          suffix_audio_url: null,
+        };
+        audioCacheRef.current.set(cacheKey, coreOnly);
+        queueMicrotask(() => {
+          setActiveAudioStage(null);
+          setSegmentBundle(coreOnly);
+          setAudioLoading(false);
+          setAudioError(null);
+        });
         return;
       }
     }
 
     const controller = new AbortController();
-    setAudioLoading(true);
-    setAudioError(null);
-    setSegmentNarration(fallbackText);
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      setActiveAudioStage(null);
+      setAudioLoading(true);
+      setAudioError(null);
+      setSegmentBundle({
+        ...EMPTY_SEGMENT_BUNDLE,
+        core_text: fallbackText,
+      });
+    });
     void api
       .post(
         `/runtime/lessons/${encodeURIComponent(activeLessonId)}/segments/${activeSegmentOrder}/audio`,
@@ -613,26 +373,44 @@ function LessonPlayerContent() {
           student_id: session.backendId,
           provider: "elevenlabs",
           speaking_rate: 1.0,
-          use_personalized: true,
+          use_personalized: usePersonalized,
           ...(audioRetryNonce > 0 ? { force_regenerate: true } : {}),
         },
         { signal: controller.signal },
       )
       .then((res) => {
         const bundle = res.data?.data || res.data;
-        const proxied = toProxyAudioUrl(bundle?.core_audio_url);
+        const prefixText =
+          typeof bundle?.prefix_text === "string" && bundle.prefix_text.trim()
+            ? bundle.prefix_text.trim()
+            : null;
         const coreText =
           typeof bundle?.core_text === "string" && bundle.core_text.trim()
             ? bundle.core_text.trim()
             : fallbackText;
+        const suffixText =
+          typeof bundle?.suffix_text === "string" && bundle.suffix_text.trim()
+            ? bundle.suffix_text.trim()
+            : null;
+        const prefixUrl = toProxyAudioUrl(bundle?.prefix_audio_url);
+        const coreUrl = toProxyAudioUrl(bundle?.core_audio_url) || embeddedAudioUrl;
+        const suffixUrl = toProxyAudioUrl(bundle?.suffix_audio_url);
+
+        const nextBundle: SegmentAudioBundle = {
+          prefix_text: prefixText,
+          prefix_audio_url: prefixUrl,
+          core_text: coreText,
+          core_audio_url: coreUrl,
+          suffix_text: suffixText,
+          suffix_audio_url: suffixUrl,
+        };
+
         if (!controller.signal.aborted) {
-          setSegmentNarration(coreText);
-          if (proxied) {
-            audioCacheRef.current.set(cacheKey, { url: proxied, text: coreText });
-            setSegmentAudioUrl(proxied);
+          setSegmentBundle(nextBundle);
+          if (coreUrl || prefixUrl || suffixUrl) {
+            audioCacheRef.current.set(cacheKey, nextBundle);
             setAudioError(null);
           } else {
-            setSegmentAudioUrl(null);
             setAudioError("AI voice audio is unavailable for this part.");
           }
           setAudioLoading(false);
@@ -640,16 +418,100 @@ function LessonPlayerContent() {
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          const msg =
-            err?.response?.data?.message ||
-            "Could not load AI voice narration. Please retry.";
-          setSegmentAudioUrl(null);
-          setAudioError(msg);
+          if (embeddedAudioUrl) {
+            setSegmentBundle({
+              prefix_text: null,
+              prefix_audio_url: null,
+              core_text: fallbackText,
+              core_audio_url: embeddedAudioUrl,
+              suffix_text: null,
+              suffix_audio_url: null,
+            });
+            setAudioError(null);
+          } else {
+            const msg =
+              err?.response?.data?.message ||
+              "Could not load AI voice narration. Please retry.";
+            setSegmentBundle({
+              ...EMPTY_SEGMENT_BUNDLE,
+              core_text: fallbackText,
+            });
+            setAudioError(msg);
+          }
           setAudioLoading(false);
         }
       });
     return () => controller.abort();
-  }, [activeLessonId, activeVersionNo, activeSegmentOrder, activeSegment?.narration_text, embeddedAudioUrl, audioRetryNonce, session?.backendId]);
+  }, [
+    activeLessonId,
+    activeVersionNo,
+    activeSegmentOrder,
+    activeSegment?.narration_text,
+    embeddedAudioUrl,
+    audioRetryNonce,
+    usePersonalized,
+    session?.backendId,
+  ]);
+
+  const effectiveSegmentBundle: SegmentAudioBundle =
+    !activeLessonId || !session?.backendId
+      ? {
+          ...EMPTY_SEGMENT_BUNDLE,
+          core_text: activeSegment?.narration_text ?? null,
+          core_audio_url: embeddedAudioUrl,
+        }
+      : segmentBundle;
+
+  const audioTracks: AudioTrack[] = useMemo(() => {
+    const tracks: AudioTrack[] = [];
+    if (effectiveSegmentBundle.prefix_audio_url) {
+      tracks.push({ stage: "prefix", url: effectiveSegmentBundle.prefix_audio_url });
+    }
+    if (effectiveSegmentBundle.core_audio_url) {
+      tracks.push({ stage: "core", url: effectiveSegmentBundle.core_audio_url });
+    }
+    if (effectiveSegmentBundle.suffix_audio_url) {
+      tracks.push({ stage: "suffix", url: effectiveSegmentBundle.suffix_audio_url });
+    }
+    return tracks;
+  }, [
+    effectiveSegmentBundle.prefix_audio_url,
+    effectiveSegmentBundle.core_audio_url,
+    effectiveSegmentBundle.suffix_audio_url,
+  ]);
+
+  const readTracksKey = `${activeLessonId || ""}:${activeSegmentOrder}:${usePersonalized ? "p1" : "p0"}:${audioTracks.map((t) => `${t.stage}:${t.url}`).join("|")}`;
+  const readTrackIdx =
+    readTrackState.key === readTracksKey
+      ? Math.min(readTrackState.index, Math.max(0, audioTracks.length - 1))
+      : 0;
+  const activeReadTrack = audioTracks[readTrackIdx] ?? null;
+
+  const handleElapsedChange = useCallback((seconds: number) => {
+    currentElapsedRef.current = seconds;
+  }, []);
+
+  useEffect(() => {
+    if (!activeLessonId) return;
+    const controller = new AbortController();
+    void Promise.allSettled([
+      api.get(`/practice?lesson_id=${encodeURIComponent(activeLessonId)}`, { signal: controller.signal }),
+      api.get(`/assessments?lesson_id=${encodeURIComponent(activeLessonId)}`, { signal: controller.signal }),
+    ]).then(([pRes, aRes]) => {
+      if (controller.signal.aborted) return;
+      setLinkedPractice(
+        pRes.status === "fulfilled" && Array.isArray(pRes.value.data?.data)
+          ? pRes.value.data.data
+          : [],
+      );
+      setLinkedAssignments(
+        aRes.status === "fulfilled" && Array.isArray(aRes.value.data?.data)
+          ? aRes.value.data.data
+          : [],
+      );
+    });
+    return () => controller.abort();
+  }, [activeLessonId]);
 
   function updateProgress(
     update: (progress: LessonProgress) => LessonProgress,
@@ -732,8 +594,8 @@ function LessonPlayerContent() {
           lesson,
           section,
           index,
-          segmentAudioUrl,
-          segmentNarration || activeSegment?.narration_text || null,
+          effectiveSegmentBundle.core_audio_url,
+          effectiveSegmentBundle.core_text || activeSegment?.narration_text || null,
           activeSegment,
           safeSegmentIdx,
           activeSectionSegments.length,
@@ -749,13 +611,26 @@ function LessonPlayerContent() {
           session_id: runtimeSessionId,
           student_id: session.backendId,
           section_order: section.order || index + 1,
+          current_segment_order: activeSegmentOrder,
           selected_option: selectedOption,
         },
       );
-      return (res.data?.data || res.data) as CheckpointEvalResult;
+      const evalData = (res.data?.data || res.data) as CheckpointEvalResult;
+      if (typeof evalData?.current_streak === "number") {
+        const nextStreak = evalData.current_streak;
+        setAdaptiveBanner((prev) => (prev ? { ...prev, streak: nextStreak } : prev));
+      }
+      return evalData;
     } catch {
       return null;
     }
+  }
+
+  function openLiveVoice() {
+    setPauseSignal((n) => n + 1);
+    readAudioRef.current?.pause();
+    setLivePausedAtSeconds(Math.max(0, Math.round(currentElapsedRef.current)));
+    setLiveVoiceOpen(true);
   }
 
   function markWatched() {
@@ -797,12 +672,23 @@ function LessonPlayerContent() {
     try {
       if (!lesson.is_practice) {
         if (runtimeSessionId && session?.backendId) {
-          void api
-            .post(`/runtime/lessons/${encodeURIComponent(lesson._id)}/complete`, {
-              session_id: runtimeSessionId,
-              student_id: session.backendId,
-            })
-            .catch(() => {});
+          try {
+            const rtComplete = await api.post(
+              `/runtime/lessons/${encodeURIComponent(lesson._id)}/complete`,
+              {
+                session_id: runtimeSessionId,
+                student_id: session.backendId,
+                current_segment_order: activeSegmentOrder,
+              },
+            );
+            const rtData = rtComplete.data?.data || rtComplete.data;
+            const updatedStreak = rtData?.current_streak ?? rtData?.streak;
+            if (typeof updatedStreak === "number") {
+              setAdaptiveBanner((prev) =>
+                prev ? { ...prev, streak: updatedStreak } : prev,
+              );
+            }
+          } catch {}
         }
         const response = await api.post(
           `/lessons/${encodeURIComponent(lesson._id)}/complete`,
@@ -897,7 +783,7 @@ function LessonPlayerContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setLiveVoiceOpen(true)}
+                onClick={openLiveVoice}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#118a80] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0e746b]"
               >
                 <Mic className="h-3.5 w-3.5" />
@@ -916,17 +802,50 @@ function LessonPlayerContent() {
         </div>
       </header>
 
-      {greetingBanner && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d2ede7] bg-[#e6f5f2] px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <MangoIcon size={30} />
-            <p className="text-xs sm:text-sm font-bold text-[#10292e]">{greetingBanner.text}</p>
+      {adaptiveBanner && (
+        <div className="mb-5 rounded-2xl border border-[#d2ede7] bg-[#e6f5f2] px-5 py-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <MangoIcon size={32} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#118a80]">
+                    Welcome, {adaptiveBanner.studentName}
+                  </span>
+                  {adaptiveBanner.archetype && (
+                    <span className="rounded-full border border-[#bce3da] bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-[#118a80]">
+                      {formatArchetypeLabel(adaptiveBanner.archetype)}
+                    </span>
+                  )}
+                </div>
+                {adaptiveBanner.greetingText && (
+                  <p className="mt-0.5 text-xs sm:text-sm font-bold text-[#10292e]">
+                    {adaptiveBanner.greetingText}
+                  </p>
+                )}
+              </div>
+            </div>
+            {adaptiveBanner.streak > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#fff8ec] border border-[#fae2b8] px-3 py-1 text-[11px] font-extrabold text-[#a96310] shrink-0">
+                <Flame className="h-3.5 w-3.5 text-[#ffa11f]" />
+                {adaptiveBanner.streak}-lesson streak
+              </span>
+            )}
           </div>
-          {greetingBanner.streak > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#fff8ec] border border-[#fae2b8] px-3 py-1 text-[11px] font-extrabold text-[#a96310]">
-              <Flame className="h-3.5 w-3.5 text-[#ffa11f]" />
-              {greetingBanner.streak}-day streak
-            </span>
+          {adaptiveBanner.strugglingConcepts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#d2ede7]">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#607274] mr-1">
+                Review focus:
+              </span>
+              {adaptiveBanner.strugglingConcepts.map((concept, cIdx) => (
+                <span
+                  key={`${concept}-${cIdx}`}
+                  className="rounded-full border border-[#fae2b8] bg-[#fff8ec] px-2.5 py-0.5 text-[11px] font-bold text-[#a96310]"
+                >
+                  {concept}
+                </span>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -1000,31 +919,51 @@ function LessonPlayerContent() {
                   {section.title}
                 </h2>
               </div>
-              {boardAvailable && (
-                <div
-                  className="flex rounded-full bg-[#f3f5f2] p-1"
-                  role="group"
-                  aria-label="Lesson format"
-                >
-                  {(
-                    [
-                      { value: "watch", label: "Watch", icon: MonitorPlay },
-                      { value: "read", label: "Read", icon: BookOpen },
-                    ] as const
-                  ).map(({ value, label, icon: Icon }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={view === value}
-                      onClick={() => setView(value)}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${view === value ? "bg-white text-[#10292e] shadow-xs" : "text-[#8a999b] hover:text-[#10292e]"}`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {session?.backendId && (
+                  <button
+                    type="button"
+                    aria-pressed={usePersonalized}
+                    onClick={() => {
+                      setAudioRetryNonce(0);
+                      setUsePersonalized((prev) => !prev);
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                      usePersonalized
+                        ? "border-[#d2ede7] bg-[#e6f5f2] text-[#118a80]"
+                        : "border-[#e8eeea] bg-[#fafaf8] text-[#607274]"
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Personalized: {usePersonalized ? "On" : "Off"}
+                  </button>
+                )}
+                {boardAvailable && (
+                  <div
+                    className="flex rounded-full bg-[#f3f5f2] p-1"
+                    role="group"
+                    aria-label="Lesson format"
+                  >
+                    {(
+                      [
+                        { value: "watch", label: "Watch", icon: MonitorPlay },
+                        { value: "read", label: "Read", icon: BookOpen },
+                      ] as const
+                    ).map(({ value, label, icon: Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={view === value}
+                        onClick={() => setView(value)}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${view === value ? "bg-white text-[#10292e] shadow-xs" : "text-[#8a999b] hover:text-[#10292e]"}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="p-3 sm:p-5">
               {showBoard && activeSectionSegments.length > 1 && (
@@ -1065,6 +1004,25 @@ function LessonPlayerContent() {
                   })}
                 </div>
               )}
+              {effectiveSegmentBundle.prefix_text && (
+                <div
+                  className={`mb-3 flex items-start gap-2.5 rounded-2xl border px-4 py-3 transition-colors ${
+                    activeAudioStage === "prefix"
+                      ? "border-[#118a80] bg-[#e6f5f2]"
+                      : "border-[#d2ede7] bg-[#f3faf7]"
+                  }`}
+                >
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#118a80]" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#118a80]">
+                      Personalized Coach Intro
+                    </span>
+                    <p className="mt-0.5 text-xs sm:text-sm font-medium leading-relaxed text-[#10292e]">
+                      {effectiveSegmentBundle.prefix_text}
+                    </p>
+                  </div>
+                </div>
+              )}
               {showBoard ? (
                 <WhiteboardPlayer
                   lesson={board}
@@ -1073,6 +1031,10 @@ function LessonPlayerContent() {
                   audioLoading={audioLoading}
                   audioError={audioError}
                   onRetryAudio={() => setAudioRetryNonce((n) => n + 1)}
+                  audioTracks={audioTracks}
+                  onActiveTrackStageChange={setActiveAudioStage}
+                  onElapsedChange={handleElapsedChange}
+                  externalPauseSignal={pauseSignal}
                   endTitle={hasMoreParts ? "Part complete" : "Whiteboard complete"}
                   endDescription={
                     hasMoreParts
@@ -1119,16 +1081,38 @@ function LessonPlayerContent() {
                   {/* AI Voice Narration Bar for reading mode */}
                   <div className="rounded-2xl border border-[#e8eeea] bg-[#fafaf8] px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#10292e]">
-                        ALMA AI Voice Narration
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#10292e]">
+                          ALMA AI Voice Narration
+                        </span>
+                        {audioTracks.length > 1 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {audioTracks.map((track, tIdx) => (
+                              <button
+                                key={`${track.stage}-${tIdx}`}
+                                type="button"
+                                onClick={() =>
+                                  setReadTrackState({ key: readTracksKey, index: tIdx })
+                                }
+                                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                  tIdx === readTrackIdx
+                                    ? "bg-[#118a80] text-white"
+                                    : "border border-[#e8eeea] bg-white text-[#607274] hover:border-[#118a80]"
+                                }`}
+                              >
+                                {stageLabel(track.stage)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       {audioLoading && (
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#118a80]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           Loading AI audio…
                         </span>
                       )}
-                      {!audioLoading && audioError && !segmentAudioUrl && (
+                      {!audioLoading && audioError && !activeReadTrack && (
                         <button
                           type="button"
                           onClick={() => setAudioRetryNonce((n) => n + 1)}
@@ -1138,12 +1122,28 @@ function LessonPlayerContent() {
                         </button>
                       )}
                     </div>
-                    {segmentAudioUrl ? (
+                    {activeReadTrack ? (
                       <audio
-                        key={segmentAudioUrl}
+                        ref={readAudioRef}
+                        key={`${readTracksKey}:${readTrackIdx}`}
                         controls
+                        autoPlay={readTrackIdx > 0}
                         preload="metadata"
-                        src={segmentAudioUrl}
+                        src={activeReadTrack.url}
+                        onPlay={() => setActiveAudioStage(activeReadTrack.stage)}
+                        onTimeUpdate={(e) => {
+                          currentElapsedRef.current = e.currentTarget.currentTime;
+                        }}
+                        onEnded={() => {
+                          if (readTrackIdx < audioTracks.length - 1) {
+                            setReadTrackState({
+                              key: readTracksKey,
+                              index: readTrackIdx + 1,
+                            });
+                          } else {
+                            setActiveAudioStage(null);
+                          }
+                        }}
                         className="mt-2 h-9 w-full"
                       />
                     ) : !audioLoading && audioError ? (
@@ -1154,6 +1154,20 @@ function LessonPlayerContent() {
                       </p>
                     ) : null}
                   </div>
+                  {effectiveSegmentBundle.core_text && (
+                    <div
+                      className={`rounded-2xl border p-4 text-sm leading-7 text-[#10292e] ${
+                        activeAudioStage === "core"
+                          ? "border-[#118a80] bg-[#f7fbfa]"
+                          : "border-[#e8eeea] bg-white"
+                      }`}
+                    >
+                      <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wider text-[#607274]">
+                        Lesson Script
+                      </span>
+                      <p className="whitespace-pre-line">{effectiveSegmentBundle.core_text}</p>
+                    </div>
+                  )}
                   {index === 0 && lesson.introduction.length > 0 && (
                     <LessonBlocks blocks={lesson.introduction} />
                   )}
@@ -1167,6 +1181,25 @@ function LessonPlayerContent() {
                   {lastSection && lesson.conclusion.length > 0 && (
                     <LessonBlocks blocks={lesson.conclusion} />
                   )}
+                </div>
+              )}
+              {effectiveSegmentBundle.suffix_text && (
+                <div
+                  className={`mt-3 flex items-start gap-2.5 rounded-2xl border px-4 py-3 transition-colors ${
+                    activeAudioStage === "suffix"
+                      ? "border-[#ffa11f] bg-[#fff3db]"
+                      : "border-[#fae2b8] bg-[#fff8ec]"
+                  }`}
+                >
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#a96310]" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#a96310]">
+                      ALMA Next Step
+                    </span>
+                    <p className="mt-0.5 text-xs sm:text-sm font-medium leading-relaxed text-[#10292e]">
+                      {effectiveSegmentBundle.suffix_text}
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
@@ -1221,6 +1254,46 @@ function LessonPlayerContent() {
                 }
               />
             </div>
+          )}
+
+          {(linkedPractice.length > 0 || linkedAssignments.length > 0) && (
+            <section className="rounded-3xl border border-[#e8eeea] bg-white p-5 shadow-xs space-y-3">
+              <h3 className="text-sm font-extrabold text-[#10292e]">
+                Lesson Practice &amp; Assignments
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {linkedPractice.map((ps) => (
+                  <Link
+                    key={ps.practice_id}
+                    href={`/practice?practiceId=${encodeURIComponent(ps.practice_id)}&lessonId=${encodeURIComponent(lesson._id)}`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-[#d2ede7] bg-[#e6f5f2]/60 p-3.5 hover:bg-[#e6f5f2] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase text-[#118a80] block">
+                        Practice Arena
+                      </span>
+                      <p className="text-xs font-extrabold text-[#10292e] truncate">{ps.topic}</p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-[#118a80] shrink-0" />
+                  </Link>
+                ))}
+                {linkedAssignments.map((ass) => (
+                  <Link
+                    key={ass._id}
+                    href={`/assessments/${encodeURIComponent(ass._id)}/instructions`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-[#fae2b8] bg-[#fff8ec] p-3.5 hover:bg-[#fff3db] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase text-[#a96310] block">
+                        Lesson Assignment
+                      </span>
+                      <p className="text-xs font-extrabold text-[#10292e] truncate">{ass.title}</p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-[#a96310] shrink-0" />
+                  </Link>
+                ))}
+              </div>
+            </section>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e8eeea] bg-white p-4">
@@ -1389,8 +1462,22 @@ function LessonPlayerContent() {
           lessonId={lesson._id}
           sessionId={runtimeSessionId}
           studentId={session?.backendId || "me"}
-          segmentOrder={section.order || index + 1}
+          segmentOrder={activeSegmentOrder}
           sectionOrder={section.order || index + 1}
+          pausedAtSeconds={livePausedAtSeconds}
+          onArchetypeDetected={(arch) => {
+            setAdaptiveBanner((prev) =>
+              prev
+                ? { ...prev, archetype: prev.archetype || arch }
+                : {
+                    studentName: session?.user?.name?.split(" ")[0] || "Learner",
+                    streak: 0,
+                    greetingText: null,
+                    strugglingConcepts: [],
+                    archetype: arch,
+                  },
+            );
+          }}
           onClose={() => setLiveVoiceOpen(false)}
         />
       )}

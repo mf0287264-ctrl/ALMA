@@ -39,6 +39,9 @@ interface CourseDetail {
   language?: string;
   modules?: ModuleData[];
   lessons?: LessonData[];
+  assessments?: { _id: string; title: string; lesson_id?: string | null; lesson_title?: string | null; total_points?: number; passing_score?: number }[];
+  quizzes?: { _id: string; title: string; topic?: string; lesson_id?: string | null; lesson_title?: string | null; time_limit_minutes?: number }[];
+  practice_sets?: { practice_id: string; topic: string; lesson_id?: string | null; lesson_title?: string | null; exercises?: unknown[]; puzzles?: unknown[] }[];
   is_enrolled?: boolean;
 }
 
@@ -351,6 +354,88 @@ function CourseDetailContent({
                       </div>
                     )}
                     </>
+                  )}
+
+                  {/* Course Practice, Assignments & Quizzes */}
+                  {((course.practice_sets?.length || 0) > 0 ||
+                    (course.assessments?.length || 0) > 0 ||
+                    (course.quizzes?.length || 0) > 0) && (
+                    <div className="bg-white rounded-3xl p-6 border border-[#e8eeea] shadow-xs space-y-4">
+                      <h3 className="font-extrabold text-base text-[#10292e]">
+                        Practice, Assignments &amp; Quizzes
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(course.practice_sets || []).map((ps) => (
+                          <div
+                            key={ps.practice_id}
+                            className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb]"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-black uppercase text-[#118a80] block">
+                                Practice Arena {ps.lesson_title ? `· ${ps.lesson_title}` : ""}
+                              </span>
+                              <p className="text-xs font-bold text-[#10292e] truncate">{ps.topic}</p>
+                            </div>
+                            {course.is_enrolled ? (
+                              <Link
+                                href={`/practice?practiceId=${encodeURIComponent(ps.practice_id)}&courseId=${encodeURIComponent(course._id)}${ps.lesson_id ? `&lessonId=${encodeURIComponent(ps.lesson_id)}` : ""}`}
+                                className="shrink-0 px-3 py-1 rounded-full bg-[#e6f5f2] text-[#118a80] text-[11px] font-extrabold hover:bg-[#d2ede7]"
+                              >
+                                Practice
+                              </Link>
+                            ) : (
+                              <span className="shrink-0 text-[10px] text-[#8a999b] font-semibold">Enroll</span>
+                            )}
+                          </div>
+                        ))}
+                        {(course.assessments || []).map((ass) => (
+                          <div
+                            key={ass._id}
+                            className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb]"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-black uppercase text-[#ffa11f] block">
+                                Assignment {ass.lesson_title ? `· ${ass.lesson_title}` : ""}
+                              </span>
+                              <p className="text-xs font-bold text-[#10292e] truncate">{ass.title}</p>
+                            </div>
+                            {course.is_enrolled ? (
+                              <Link
+                                href={`/assessments/${encodeURIComponent(ass._id)}/instructions`}
+                                className="shrink-0 px-3 py-1 rounded-full bg-[#fff8ec] border border-[#fae2b8] text-[#a96310] text-[11px] font-extrabold hover:bg-[#fff3db]"
+                              >
+                                Open
+                              </Link>
+                            ) : (
+                              <span className="shrink-0 text-[10px] text-[#8a999b] font-semibold">Enroll</span>
+                            )}
+                          </div>
+                        ))}
+                        {(course.quizzes || []).map((q) => (
+                          <div
+                            key={q._id}
+                            className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#fafaf8] border border-[#f0f0eb]"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-black uppercase text-[#2b88d8] block">
+                                Course Quiz {q.lesson_title ? `· ${q.lesson_title}` : ""}
+                              </span>
+                              <p className="text-xs font-bold text-[#10292e] truncate">{q.title}</p>
+                            </div>
+                            {course.is_enrolled ? (
+                              <Link
+                                href="/quize"
+                                className="shrink-0 px-3 py-1 rounded-full bg-[#10292e] text-white text-[11px] font-extrabold hover:bg-[#1a3d44]"
+                              >
+                                Start Quiz
+                              </Link>
+                            ) : (
+                              <span className="shrink-0 text-[10px] text-[#8a999b] font-semibold">Enroll</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

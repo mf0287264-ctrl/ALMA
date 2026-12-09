@@ -14,7 +14,7 @@ class PracticeController {
 
   async list(req, res, next) {
     try {
-      const sets = await practiceService.listPracticeSets(req.query, {
+      const sets = await practiceService.listPracticeSets(req.query, req.authUser, {
         authHeader: req.headers.authorization,
       });
       res.status(200).json({ success: true, data: sets });
@@ -29,6 +29,24 @@ class PracticeController {
         authHeader: req.headers.authorization,
       });
       res.status(200).json({ success: true, ...set, data: set });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async update(req, res, next) {
+    try {
+      const set = await practiceService.updatePracticeSet(req.params.practiceId, req.body);
+      res.status(200).json({ success: true, ...set, data: set });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async delete(req, res, next) {
+    try {
+      const result = await practiceService.deletePracticeSet(req.params.practiceId);
+      res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

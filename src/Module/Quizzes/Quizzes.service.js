@@ -1,3 +1,5 @@
+import { ObjectId } from 'mongodb';
+import { db } from '../../DB/db.connection.js';
 import { gradeQuiz, questionsForViewer } from '../../Security/grading.js';
 import quizzesRepository from './Quizzes.repository.js';
 import coursesRepository from '../Courses/Courses.repository.js';
@@ -30,6 +32,18 @@ class QuizzesService {
     const coursesMap = new Map();
     allCourses.forEach((c) => coursesMap.set(c._id.toString(), c.title));
 
+    const lessonIds = [...new Set(list.map((q) => q.lesson_id).filter(Boolean).map(String))];
+    const lessonsMap = new Map();
+    if (lessonIds.length) {
+      const forms = lessonIds.flatMap((id) => (ObjectId.isValid(id) ? [new ObjectId(id), id] : [id]));
+      const lessons = await db.collection('lessons').find({ $or: [{ _id: { $in: forms } }, { lesson_id: { $in: lessonIds } }] }, { projection: { title: 1, topic: 1, lesson_id: 1 } }).toArray();
+      lessons.forEach((l) => {
+        const title = l.topic || l.title;
+        lessonsMap.set(String(l._id), title);
+        if (l.lesson_id) lessonsMap.set(String(l.lesson_id), title);
+      });
+    }
+
     // Fetch user attempts to attach live scores and progress
     let userAttempts = [];
     if (student) {
@@ -42,10 +56,12 @@ class QuizzesService {
 
     return list.map((q) => {
       const cId = q.course_id ? q.course_id.toString() : null;
+      const lId = q.lesson_id ? q.lesson_id.toString() : null;
       const att = attemptsMap.get(q._id.toString());
       return {
         ...questionsForViewer(q, user),
         course_title: cId ? coursesMap.get(cId) || 'Platform Course' : 'Platform Course',
+        lesson_title: lId ? lessonsMap.get(lId) || '' : '',
         has_attempted: Boolean(att),
         user_score: att ? att.score_percent : null,
       };

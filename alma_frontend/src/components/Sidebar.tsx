@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import MangoIcon from "./MangoIcon";
 import { useAuth, getProfileImageUrl } from "@/app/_Context/AuthContext";
 import { useSidebar } from "@/app/_Context/SidebarContext";
 import { NavigationDrawer, useMobileNavigation } from "@/components/ui/navigation-drawer";
+import api from "@/services/api";
+import { NOTIFY_UPDATED_EVENT } from "@/lib/notifications-events";
 import {
   LayoutGrid,
   BookOpen,
@@ -32,7 +34,6 @@ import {
 } from "lucide-react";
 import FriendsPopover from "./FriendsPopover";
 import MessagesPopover from "./MessagesPopover";
-import { toast } from "sonner";
 
 interface NavItem {
   label: string;
@@ -44,6 +45,47 @@ interface NavItem {
 interface NavSection {
   title: string;
   items: NavItem[];
+}
+
+interface NotificationFriendReq {
+  _id: string;
+  name: string;
+  student_code?: string | null;
+  grade_level?: string | null;
+}
+
+interface NotificationUnreadMsg {
+  _id: string;
+  sender_id: string;
+  sender_name: string;
+  student_code?: string | null;
+  message?: string;
+  created_at?: string | null;
+}
+
+interface NotificationsSummary {
+  friend_requests_count: number;
+  unread_messages_count: number;
+  total_notifications: number;
+  friend_requests: NotificationFriendReq[];
+  unread_messages: NotificationUnreadMsg[];
+}
+
+const EMPTY_NOTIFICATIONS: NotificationsSummary = {
+  friend_requests_count: 0,
+  unread_messages_count: 0,
+  total_notifications: 0,
+  friend_requests: [],
+  unread_messages: [],
+};
+
+function CountBadge({ count }: { count: number }) {
+  if (!count || count <= 0) return null;
+  return (
+    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#f25c78] text-white text-[9px] font-black flex items-center justify-center leading-none shadow-xs">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
 }
 
 const STUDENT_SECTIONS: NavSection[] = [
@@ -71,7 +113,7 @@ const STUDENT_SECTIONS: NavSection[] = [
     title: "CONNECT",
     items: [
       { label: "Feeds", href: "/feeds", icon: Compass },
-      { label: "Community", href: "/teachers", icon: MessageSquare, badge: 0 },
+      { label: "Community", href: "/teachers", icon: MessageSquare },
     ],
   },
 ];
@@ -83,6 +125,40 @@ export default function Sidebar({ className = "" }: { className?: string }) {
   const { isOpen: mobileMenuOpen, close: closeMobileMenu, toggle: toggleMobileMenu } = useMobileNavigation(pathname);
   const [friendsPopoverOpen, setFriendsPopoverOpen] = useState(false);
   const [messagesPopoverOpen, setMessagesPopoverOpen] = useState(false);
+  const [notificationsPopoverOpen, setNotificationsPopoverOpen] = useState(false);
+  const [notifSummary, setNotifSummary] = useState<NotificationsSummary>(EMPTY_NOTIFICATIONS);
+
+  const fetchNotifications = useCallback(async () => {
+    if (user?.role !== "student") return;
+    try {
+      const res = await api.get("/students/notifications-summary");
+      if (res.data?.success && res.data?.data) {
+        setNotifSummary(res.data.data);
+      }
+    } catch {}
+  }, [user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== "student") return;
+    void fetchNotifications();
+    const interval = setInterval(() => {
+      if (!document.hidden) void fetchNotifications();
+    }, 15000);
+    const onFocus = () => void fetchNotifications();
+    const onVisibility = () => {
+      if (!document.hidden) void fetchNotifications();
+    };
+    const onUpdated = () => void fetchNotifications();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(NOTIFY_UPDATED_EVENT, onUpdated);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(NOTIFY_UPDATED_EVENT, onUpdated);
+    };
+  }, [user?.role, fetchNotifications]);
 
   const studentName =
     user?.name ||
@@ -211,32 +287,46 @@ export default function Sidebar({ className = "" }: { className?: string }) {
                   href="/friends"
                   onClick={closeMobileMenu}
                   title="Friends & Requests"
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  className={`relative p-2 rounded-xl transition-colors cursor-pointer ${
                     friendsPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Users size={18} />
+                  <CountBadge count={notifSummary.friend_requests_count} />
                 </Link>
                 <Link
                   href="/messages"
                   onClick={closeMobileMenu}
                   title="Messages"
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  className={`relative p-2 rounded-xl transition-colors cursor-pointer ${
                     messagesPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Mail size={18} />
+                  <CountBadge count={notifSummary.unread_messages_count} />
                 </Link>
                 <button
-                  onClick={() => toast.info("You're all caught up! No unread notifications.")}
+                  type="button"
+                  onClick={() => {
+                    closeMobileMenu();
+                    setNotificationsPopoverOpen((prev) => !prev);
+                    setFriendsPopoverOpen(false);
+                    setMessagesPopoverOpen(false);
+                    void fetchNotifications();
+                  }}
                   title="Notifications"
-                  className="p-2 rounded-xl text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4] transition-colors"
+                  className={`relative p-2 rounded-xl transition-colors cursor-pointer ${
+                    notificationsPopoverOpen
+                      ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
+                      : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
+                  }`}
                 >
                   <Bell size={18} />
+                  <CountBadge count={notifSummary.total_notifications} />
                 </button>
                 <Link
                   href="/profile"
@@ -406,37 +496,52 @@ export default function Sidebar({ className = "" }: { className?: string }) {
                   onClick={() => {
                     setFriendsPopoverOpen((prev) => !prev);
                     setMessagesPopoverOpen(false);
+                    setNotificationsPopoverOpen(false);
                   }}
                   title="Friends & Requests"
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
                     friendsPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Users size={15} />
+                  <CountBadge count={notifSummary.friend_requests_count} />
                 </button>
                 <button
                   data-popover-trigger="messages"
                   onClick={() => {
                     setMessagesPopoverOpen((prev) => !prev);
                     setFriendsPopoverOpen(false);
+                    setNotificationsPopoverOpen(false);
                   }}
                   title="Messages"
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
                     messagesPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Mail size={15} />
+                  <CountBadge count={notifSummary.unread_messages_count} />
                 </button>
                 <button
-                  onClick={() => toast.info("You're all caught up! No unread notifications.")}
+                  type="button"
+                  onClick={() => {
+                    setNotificationsPopoverOpen((prev) => !prev);
+                    setFriendsPopoverOpen(false);
+                    setMessagesPopoverOpen(false);
+                    void fetchNotifications();
+                  }}
                   title="Notifications"
-                  className="p-1.5 rounded-lg text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4] transition-colors cursor-pointer"
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
+                    notificationsPopoverOpen
+                      ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
+                      : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
+                  }`}
                 >
                   <Bell size={15} />
+                  <CountBadge count={notifSummary.total_notifications} />
                 </button>
                 <Link
                   href="/profile"
@@ -453,37 +558,52 @@ export default function Sidebar({ className = "" }: { className?: string }) {
                   onClick={() => {
                     setFriendsPopoverOpen((prev) => !prev);
                     setMessagesPopoverOpen(false);
+                    setNotificationsPopoverOpen(false);
                   }}
                   title="Friends & Requests"
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
                     friendsPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Users size={14} />
+                  <CountBadge count={notifSummary.friend_requests_count} />
                 </button>
                 <button
                   data-popover-trigger="messages"
                   onClick={() => {
                     setMessagesPopoverOpen((prev) => !prev);
                     setFriendsPopoverOpen(false);
+                    setNotificationsPopoverOpen(false);
                   }}
                   title="Messages"
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
                     messagesPopoverOpen
                       ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
                       : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
                   }`}
                 >
                   <Mail size={14} />
+                  <CountBadge count={notifSummary.unread_messages_count} />
                 </button>
                 <button
-                  onClick={() => toast.info("You're all caught up! No unread notifications.")}
+                  type="button"
+                  onClick={() => {
+                    setNotificationsPopoverOpen((prev) => !prev);
+                    setFriendsPopoverOpen(false);
+                    setMessagesPopoverOpen(false);
+                    void fetchNotifications();
+                  }}
                   title="Notifications"
-                  className="p-1.5 rounded-lg text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4] transition-colors cursor-pointer"
+                  className={`relative p-1.5 rounded-lg transition-colors cursor-pointer ${
+                    notificationsPopoverOpen
+                      ? "bg-[#ffa11f]/20 text-[#10292e] font-bold"
+                      : "text-[#7a8a8c] hover:text-[#10292e] hover:bg-[#f0ede4]"
+                  }`}
                 >
                   <Bell size={14} />
+                  <CountBadge count={notifSummary.total_notifications} />
                 </button>
                 <Link
                   href="/profile"
@@ -516,6 +636,101 @@ export default function Sidebar({ className = "" }: { className?: string }) {
             onClose={() => setMessagesPopoverOpen(false)}
             isCollapsed={isCollapsed}
           />
+
+          {/* Live Notifications Popover */}
+          {notificationsPopoverOpen && (
+            <div
+              role="dialog"
+              aria-label="Notifications"
+              className={`fixed bottom-4 left-4 z-[70] w-80 max-w-[calc(100vw-32px)] max-h-[calc(100dvh-32px)] bg-white rounded-2xl shadow-2xl border border-[#e8eeea] text-[#10292e] overflow-hidden flex flex-col ${
+                isCollapsed ? "lg:left-20" : "lg:left-60"
+              }`}
+              style={{
+                boxShadow: "0 10px 30px -5px rgba(16, 41, 46, 0.15), 0 0 1px 1px rgba(16, 41, 46, 0.05)",
+              }}
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[#f0ede4] bg-[#fafaf8]">
+                <div className="flex items-center gap-2">
+                  <Bell size={15} className="text-[#ffa11f]" />
+                  <span className="text-xs font-black text-[#10292e]">Notifications</span>
+                  {notifSummary.total_notifications > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#f25c78] text-white text-[10px] font-black">
+                      {notifSummary.total_notifications}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsPopoverOpen(false)}
+                  className="p-1 text-[#8a999b] hover:text-[#10292e] rounded-lg cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto max-h-80 p-3 space-y-3">
+                {notifSummary.total_notifications === 0 ? (
+                  <p className="text-xs text-[#607274] text-center py-6">
+                    You&apos;re all caught up! No pending requests or unread messages.
+                  </p>
+                ) : (
+                  <>
+                    {notifSummary.friend_requests.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-[#8a999b] px-1">
+                          Friend Requests ({notifSummary.friend_requests_count})
+                        </p>
+                        {notifSummary.friend_requests.map((req) => (
+                          <Link
+                            key={req._id}
+                            href="/friends"
+                            onClick={() => setNotificationsPopoverOpen(false)}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[#e8eeea] bg-[#fffaf0] px-3 py-2 hover:border-[#ffa11f] transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#10292e] truncate">
+                                {req.name}
+                              </p>
+                              <p className="text-[10px] text-[#607274]">Sent you a friend request</p>
+                            </div>
+                            <span className="text-[10px] font-black text-[#118a80] shrink-0">Review</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+
+                    {notifSummary.unread_messages.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-[#8a999b] px-1">
+                          Unread Messages ({notifSummary.unread_messages_count})
+                        </p>
+                        {notifSummary.unread_messages.map((msg) => (
+                          <Link
+                            key={msg.sender_id}
+                            href={`/messages/${encodeURIComponent(msg.student_code || msg.sender_id)}`}
+                            onClick={() => setNotificationsPopoverOpen(false)}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[#e8eeea] bg-[#fafaf8] px-3 py-2 hover:border-[#118a80] transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#10292e] truncate">
+                                {msg.sender_name}
+                              </p>
+                              <p className="text-[10px] text-[#607274] truncate">
+                                {msg.message || "New message"}
+                              </p>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#f25c78] text-white text-[10px] font-black shrink-0">
+                              New
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </aside>
     </>

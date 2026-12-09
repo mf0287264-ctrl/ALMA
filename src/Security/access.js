@@ -88,12 +88,25 @@ export async function canStudyLesson(user, lesson) {
   if (user.role === "teacher")
     return (
       (await ownsResource(user, lesson)) ||
-      (!lesson.created_by && published(lesson))
+      (!lesson.created_by && !lesson.group_id && published(lesson))
     );
   if (user.role !== "student" || !published(lesson)) return false;
+  let course = null;
   if (lesson.course_id) {
-    const course = await coursesRepository.findById(String(lesson.course_id));
+    course = await coursesRepository.findById(String(lesson.course_id));
     if (course && !published(course)) return false;
+  }
+  const restrictedGroupId = lesson.group_id || course?.group_id || null;
+  if (restrictedGroupId) {
+    return Boolean(
+      await db.collection("teachergroups").findOne(
+        {
+          _id: { $in: forms(restrictedGroupId) },
+          students: { $in: forms(user._id) },
+        },
+        { projection: { _id: 1 } },
+      ),
+    );
   }
   if (
     lesson.course_id &&
@@ -102,13 +115,17 @@ export async function canStudyLesson(user, lesson) {
     return true;
   if (lesson.created_by && sameId(lesson.created_by, user.teacher_id))
     return true;
+  const groupMatch = [{ "lessons.lesson_id": String(lesson._id) }];
+  if (lesson.course_id) {
+    groupMatch.push({ courses: { $in: forms(lesson.course_id) } });
+  }
   return Boolean(
     await db
       .collection("teachergroups")
       .findOne(
         {
           students: { $in: forms(user._id) },
-          "lessons.lesson_id": String(lesson._id),
+          $or: groupMatch,
         },
         { projection: { _id: 1 } },
       ),
@@ -127,27 +144,53 @@ async function scopeCollection(req, kind) {
       addScope(req, {
         $or: [
           { created_by: { $in: forms(user._id) } },
-          { status: "published" },
+          { status: "published", $or: [{ group_id: null }, { group_id: { $exists: false } }] },
         ],
       });
-    else req.query.status = "published";
+    else {
+      req.query.status = "published";
+      let myGroupForms = [];
+      if (user.role === "student") {
+        const groups = await db
+          .collection("teachergroups")
+          .find({ students: { $in: forms(user._id) } }, { projection: { _id: 1 } })
+          .limit(100)
+          .toArray();
+        myGroupForms = groups.flatMap((g) => forms(g._id));
+      }
+      addScope(req, {
+        $or: [
+          { group_id: null },
+          { group_id: { $exists: false } },
+          ...(myGroupForms.length ? [{ group_id: { $in: myGroupForms } }] : []),
+        ],
+      });
+    }
   } else if (kind === "lesson-generations" || kind === "jobs")
     req.query.requested_by = String(user._id);
   else if (["modules", "lessons", "assessments", "quizzes"].includes(kind)) {
     if (user.role === "student") {
-      const enrollment = (user.enrolled_courses || []).flatMap(forms);
+      const groups = await db
+        .collection("teachergroups")
+        .find(
+          { students: { $in: forms(user._id) } },
+          { projection: { _id: 1, courses: 1, "lessons.lesson_id": 1 } },
+        )
+        .limit(100)
+        .toArray();
+      const myGroupForms = groups.flatMap((g) => forms(g._id));
+      const groupCourseForms = groups.flatMap((g) => (g.courses || []).flatMap(forms));
+      const enrollment = [...(user.enrolled_courses || []).flatMap(forms), ...groupCourseForms];
       const choices = [{ course_id: { $in: enrollment } }];
       if (kind === "lessons") {
         if (user.teacher_id)
-          choices.push({ created_by: { $in: forms(user.teacher_id) } });
-        const groups = await db
-          .collection("teachergroups")
-          .find(
-            { students: { $in: forms(user._id) } },
-            { projection: { "lessons.lesson_id": 1 } },
-          )
-          .limit(100)
-          .toArray();
+          choices.push({
+            created_by: { $in: forms(user.teacher_id) },
+            $or: [{ group_id: null }, { group_id: { $exists: false } }],
+          });
+        if (myGroupForms.length) {
+          choices.push({ group_id: { $in: myGroupForms } });
+        }
         const ids = groups
           .flatMap((group) =>
             (group.lessons || [])
@@ -230,9 +273,10 @@ export function createApiAccessGuard({
           if (kind !== "courses" || methodWrite)
             throw httpError(401, "Authentication required.");
           req.query.status = "published";
+          addScope(req, { $or: [{ group_id: null }, { group_id: { $exists: false } }] });
           if (segments[1]) {
             const course = await load(kind, segments[1]);
-            if (!course || !published(course))
+            if (!course || !published(course) || course.group_id)
               throw httpError(404, "Course not found.");
           }
           return next();
@@ -267,6 +311,7 @@ export function createApiAccessGuard({
             methodWrite &&
             !req.path.endsWith("/join") &&
             !req.path.endsWith("/messages") &&
+            !/\/tasks\/[^/]+\/submit$/.test(req.path) &&
             !["teacher", "admin"].includes(user.role)
           )
             throw httpError(403, "Teacher access is required.");
@@ -374,6 +419,19 @@ export function createApiAccessGuard({
             delete req.body.requested_by;
           }
         }
+        if (kind === "practice") {
+          if (["PUT", "PATCH", "DELETE"].includes(req.method) && !["teacher", "admin"].includes(user.role))
+            throw httpError(403, "Teacher access is required.");
+          if (
+            user.role !== "admin" &&
+            ["POST", "PUT", "PATCH"].includes(req.method) &&
+            req.body?.course_id
+          ) {
+            const course = await load("courses", req.body.course_id);
+            if (!course || !(await ownsResource(user, course)))
+              throw httpError(403, "You cannot author practice sets in this course.");
+          }
+        }
         const detailId =
           kind === "lesson-generations" && segments[1] === "job"
             ? segments[2]
@@ -385,6 +443,7 @@ export function createApiAccessGuard({
           "my-lessons",
           "dashboard-summary",
           "leaderboard",
+          "notifications-summary",
           "search",
           "friends",
           "my-groups",
@@ -444,14 +503,24 @@ export function createApiAccessGuard({
                 if (
                   kind === "students" &&
                   user.role === "parent" &&
-                  (!sameId(resource.parent_id, user._id) ||
-                    !resource.guardian_verified_at)
+                  !sameId(resource.parent_id, user._id) &&
+                  !(user.children || []).some((childId) =>
+                    sameId(childId, resource._id),
+                  )
                 )
                   throw httpError(
                     403,
                     "This student is not linked to your parent account.",
                   );
               }
+            } else if (kind === "practice") {
+              if (
+                ["PUT", "PATCH", "DELETE"].includes(req.method) &&
+                user.role === "teacher" &&
+                resource.created_by &&
+                !(await ownsResource(user, resource))
+              )
+                throw httpError(403, "You do not own this practice set.");
             } else if (kind === "lessons") {
               if (
                 methodWrite && !completion
@@ -460,9 +529,20 @@ export function createApiAccessGuard({
               )
                 throw httpError(403, "You do not have access to this lesson.");
             } else if (["modules", "assessments", "quizzes"].includes(kind)) {
-              const enrolled = (user.enrolled_courses || []).some((id) =>
+              let enrolled = (user.enrolled_courses || []).some((id) =>
                 sameId(id, resource.course_id),
               );
+              if (user.role === "student" && !enrolled && resource.course_id) {
+                enrolled = Boolean(
+                  await db.collection("teachergroups").findOne(
+                    {
+                      students: { $in: forms(user._id) },
+                      courses: { $in: forms(resource.course_id) },
+                    },
+                    { projection: { _id: 1 } },
+                  ),
+                );
+              }
               if (user.role === "student" && (!published(resource) || !enrolled))
                 throw httpError(
                   403,
@@ -482,6 +562,16 @@ export function createApiAccessGuard({
                 throw httpError(403, "You do not own this course.");
               if (user.role === "student" && !published(resource))
                 throw httpError(404, "Course not found.");
+              if (user.role === "student" && resource.group_id) {
+                const inGroup = await db.collection("teachergroups").findOne(
+                  {
+                    _id: { $in: forms(resource.group_id) },
+                    students: { $in: forms(user._id) },
+                  },
+                  { projection: { _id: 1 } },
+                );
+                if (!inGroup) throw httpError(404, "Course not found.");
+              }
             } else if (
               (kind === "lesson-generations" || kind === "jobs") &&
               !(await ownsResource(user, resource))
