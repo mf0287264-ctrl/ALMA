@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
+import { Analytics } from "@vercel/analytics/next";
 import AuthProviders from "./_providers/AuthProviders";
 import { AuthProvider } from "./_Context/AuthContext";
 import { SidebarProvider } from "./_Context/SidebarContext";
@@ -39,6 +40,7 @@ export default function RootLayout({
             </SidebarProvider>
           </AuthProvider>
         </AuthProviders>
+        <Analytics />
       </body>
     </html>
   );
