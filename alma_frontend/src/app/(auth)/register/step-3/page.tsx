@@ -86,14 +86,14 @@ export default function RegisterStepThreePage() {
       if (!res.success) {
         toast.error(res.error || "Unable to save your profile. Please try again.");
         return;
-      } else {
-        const uploaded = await uploadProfilePicture(await avatarFile(selectedAvatar));
-        if (!uploaded.success) {
-          toast.error(uploaded.error || "Your preferences were saved, but your avatar could not be uploaded. Please try again.");
-          return;
-        }
-        toast.success("Profile setup & diagnostic quiz complete! Welcome to ALMA.");
       }
+
+      try {
+        await uploadProfilePicture(await avatarFile(selectedAvatar));
+      } catch {
+        // Optional default avatar upload must not block account setup completion.
+      }
+      toast.success("Profile setup & diagnostic quiz complete! Welcome to ALMA.");
 
       await refreshUser();
       router.push("/home");

@@ -7,7 +7,7 @@ import { fileTypeFromFile } from 'file-type';
 import { BadRequestException } from '../Common/Utils/Errors/exceptions.error.js';
 
 const mimeForExtension = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
-const uploadBaseDir = process.env.VERCEL ? os.tmpdir() : process.cwd();
+export const uploadBaseDir = process.env.VERCEL ? os.tmpdir() : process.cwd();
 const roots = ['uploads', 'uploaded'].map(folder => path.resolve(uploadBaseDir, folder));
 const contained = filename => roots.some(root => filename.startsWith(`${root}${path.sep}`));
 export function removeUploadedFile(file) {
@@ -16,11 +16,44 @@ export function removeUploadedFile(file) {
   if (contained(target)) { try { fs.unlinkSync(target); } catch {} }
 }
 
+function detectMagicMime(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const header = Buffer.alloc(12);
+    const bytesRead = fs.readSync(fd, header, 0, 12, 0);
+    if (bytesRead >= 8 && header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      return { ext: 'png', mime: 'image/png' };
+    }
+    if (bytesRead >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) {
+      return { ext: 'jpg', mime: 'image/jpeg' };
+    }
+    if (bytesRead >= 12 && header.subarray(0, 4).toString('ascii') === 'RIFF' && header.subarray(8, 12).toString('ascii') === 'WEBP') {
+      return { ext: 'webp', mime: 'image/webp' };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
 export async function verifyFileSignature(file) {
   if (!file?.path) return;
   try {
     if (!contained(path.resolve(file.path))) throw new Error('Invalid upload destination.');
-    const type = await fileTypeFromFile(file.path);
+    let type;
+    try {
+      type = await fileTypeFromFile(file.path);
+    } catch {
+      type = undefined;
+    }
+    if (!type) {
+      type = detectMagicMime(file.path);
+    }
     const expected = mimeForExtension[path.extname(file.originalname || '').toLowerCase()];
     if (!type || !expected || file.mimetype !== expected || type.mime !== expected) throw new Error('Signature mismatch.');
     file.detectedSignature = type;
