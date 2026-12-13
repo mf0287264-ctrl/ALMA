@@ -3,6 +3,12 @@
   "version": 2,
   "framework": null,
   "buildCommand": "node --check api/index.js",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60,
+      "includeFiles": "{src/Module/Challenges/sandboxWorker.js,node_modules/quickjs-emscripten/**,node_modules/quickjs-emscripten-core/**,node_modules/@jitl/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",

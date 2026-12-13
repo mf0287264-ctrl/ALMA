@@ -375,6 +375,46 @@ test("nested routers retain legitimate login tokens but redact profile credentia
   assert.equal(profile.parent_phone, undefined);
 });
 
+test("friend requests retain viewer-specific status without exposing profile data", async (t) => {
+  const left = { _id: new ObjectId(id), first_name: "Left", student_code: "STU-LEFT", email: "left@example.test", parent_phone: "private", friends: [], friend_requests_sent: [], friend_requests_received: [], auth_version: 0 };
+  const right = { ...left, _id: new ObjectId(other), first_name: "Right", student_code: "STU-RIGHT", email: "right@example.test", friends: [], friend_requests_sent: [], friend_requests_received: [] };
+  const byId = (value) => String(value) === id ? left : right;
+  t.mock.method(sessions, "findActive", async () => ({ auth_version: 0 }));
+  t.mock.method(students, "findById", async (value) => byId(value));
+  t.mock.method(students, "searchStudents", async (query, exclude) => [String(exclude) === id ? right : left]);
+  t.mock.method(students, "sendFriendRequest", async () => {
+    left.friend_requests_sent = [right._id];
+    right.friend_requests_received = [left._id];
+  });
+  t.mock.method(students, "acceptFriendRequest", async () => {
+    left.friend_requests_sent = [];
+    right.friend_requests_received = [];
+    left.friends = [right._id];
+    right.friends = [left._id];
+    return right;
+  });
+  const url = await serve(t, createApp({ storeFactory: () => new MemoryStore() }));
+  const headers = (user) => ({ Authorization: `Bearer ${generateToken({ ...identity, id: String(user._id) })}` });
+  const search = async (user) => {
+    const response = await fetch(`${url}/api/v1/students/search?q=STU`, { headers: headers(user) });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.length, 1);
+    assert.equal(data[0].email, undefined);
+    assert.equal(data[0].parent_phone, undefined);
+    assert.equal(data[0].friends, undefined);
+    assert.equal(data[0].friend_requests_sent, undefined);
+    return data[0].friendship_status;
+  };
+  assert.equal(await search(left), "none");
+  assert.equal((await fetch(`${url}/api/v1/students/friend-request/${other}`, { method: "POST", headers: headers(left) })).status, 200);
+  assert.equal(await search(left), "sent");
+  assert.equal(await search(right), "received");
+  assert.equal((await fetch(`${url}/api/v1/students/accept-friend-request/${id}`, { method: "POST", headers: headers(right) })).status, 200);
+  assert.equal(await search(left), "friend");
+  assert.equal(await search(right), "friend");
+});
+
 test("assessment and quiz grading ignore forged client scores", async (t) => {
   let savedAssessment, savedQuiz;
   t.mock.method(assessmentRepo, "findById", async () => assessment);

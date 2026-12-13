@@ -1,3 +1,5 @@
+import type { AudioTiming } from "./Whiteboard.type";
+
 export interface LessonBlock {
   type: "paragraph" | "code" | "callout" | "list";
   text?: string | null;
@@ -30,6 +32,10 @@ export interface SpeechSegment {
   attached_code_language?: string | null;
   audio_file?: string | null;
   audio_url?: string | null;
+  audio_timing?: AudioTiming | null;
+  whiteboard?: unknown;
+  board_start_seconds?: number;
+  board_end_seconds?: number;
 }
 
 export interface LessonSegmentation {

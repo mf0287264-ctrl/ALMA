@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const secret = process.env.ALMA_E2E_AUTH_SECRET || randomBytes(32).toString("hex");
+const production = process.env.ALMA_E2E_PRODUCTION === "1";
 process.env.ALMA_E2E_AUTH_SECRET = secret;
 process.env.ALMA_E2E_FIXTURE_PATH ||= join(tmpdir(), `alma-e2e-${randomBytes(8).toString("hex")}.json`);
 
@@ -25,16 +26,16 @@ export default defineConfig({
     {
       command: "node ../tests/support/browser-backend.mjs",
       url: "http://127.0.0.1:5100/api/v1/health",
-      timeout: 30_000,
+      timeout: 120_000,
       reuseExistingServer: false,
     },
     {
-      command: "npm run dev -- --port 3100",
+      command: production ? "npm run start -- --port 3100 --hostname 127.0.0.1" : "npm run dev -- --port 3100",
       url: "http://localhost:3100/login",
       timeout: 90_000,
       reuseExistingServer: false,
       env: {
-        ALMA_NEXT_DIST_DIR: ".next-e2e",
+        ALMA_NEXT_DIST_DIR: process.env.ALMA_NEXT_DIST_DIR || (production ? ".next" : ".next-e2e"),
         BACKEND_API_URL: "http://127.0.0.1:5100/api/v1",
         NEXTAUTH_URL: "http://localhost:3100",
         NEXTAUTH_SECRET: secret,

@@ -82,6 +82,7 @@ interface AdaptiveBannerState {
 }
 
 interface SegmentAudioBundle {
+  audio_timing?: unknown;
   prefix_text: string | null;
   prefix_audio_url: string | null;
   core_text: string | null;
@@ -397,6 +398,7 @@ function LessonPlayerContent() {
         const suffixUrl = toProxyAudioUrl(bundle?.suffix_audio_url);
 
         const nextBundle: SegmentAudioBundle = {
+          audio_timing: bundle?.audio_timing || null,
           prefix_text: prefixText,
           prefix_audio_url: prefixUrl,
           core_text: coreText,
@@ -479,6 +481,14 @@ function LessonPlayerContent() {
     effectiveSegmentBundle.core_audio_url,
     effectiveSegmentBundle.suffix_audio_url,
   ]);
+
+  const currentPlayerLesson = opened?.lesson;
+  const currentSectionIndex = opened?.progress.sectionIndex || 0;
+  const syncedBoard = useMemo(() => {
+    const source = activeSection?.whiteboard;
+    if (!currentPlayerLesson || !activeSection || !source || typeof source !== "object" || Array.isArray(source)) return source;
+    return buildSyncedBoard(source as Record<string, unknown>, currentPlayerLesson, activeSection, currentSectionIndex, effectiveSegmentBundle.core_audio_url, effectiveSegmentBundle.core_text || activeSegment?.narration_text || null, activeSegment, safeSegmentIdx, activeSectionSegments.length, effectiveSegmentBundle.audio_timing);
+  }, [currentPlayerLesson, activeSection, currentSectionIndex, effectiveSegmentBundle.core_audio_url, effectiveSegmentBundle.core_text, effectiveSegmentBundle.audio_timing, activeSegment, safeSegmentIdx, activeSectionSegments.length]);
 
   const readTracksKey = `${activeLessonId || ""}:${activeSegmentOrder}:${usePersonalized ? "p1" : "p0"}:${audioTracks.map((t) => `${t.stage}:${t.url}`).join("|")}`;
   const readTrackIdx =
@@ -585,22 +595,7 @@ function LessonPlayerContent() {
     (progress.completedSections.length / lesson.sections.length) * 100,
   );
   const hasMoreParts = safeSegmentIdx < activeSectionSegments.length - 1;
-  const board =
-    section.whiteboard &&
-    typeof section.whiteboard === "object" &&
-    !Array.isArray(section.whiteboard)
-      ? buildSyncedBoard(
-          section.whiteboard as Record<string, unknown>,
-          lesson,
-          section,
-          index,
-          effectiveSegmentBundle.core_audio_url,
-          effectiveSegmentBundle.core_text || activeSegment?.narration_text || null,
-          activeSegment,
-          safeSegmentIdx,
-          activeSectionSegments.length,
-        )
-      : section.whiteboard;
+  const board = syncedBoard;
 
   async function handleSubmitCheckpoint(selectedOption: string): Promise<CheckpointEvalResult | null> {
     if (lesson.is_practice || !runtimeSessionId || !session?.backendId) return null;

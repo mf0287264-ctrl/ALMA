@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback, Suspense } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useSyncExternalStore, Suspense } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { getSession, signIn, signOut, useSession } from "next-auth/react";
 import api from "@/services/api";
@@ -115,6 +115,9 @@ export const getProfileImageUrl = (imagePath?: string | null): string => {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const PROTECTED_ROUTES = protectedPages;
+const subscribeHydration = () => () => {};
+const clientHydrated = () => true;
+const serverHydrated = () => false;
 
 /**
  * Route protection and path-dependent redirection inside Suspense.
@@ -126,11 +129,21 @@ function AuthRouteGuard({ authenticating }: { authenticating: boolean }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { data: session, status } = useSession();
-  const loading = status === "loading";
+  const hydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
+  const loading = status === "loading" || !hydrated;
   const role = (session?.role as string | undefined) || null;
+  const unloading = useRef(false);
+  useEffect(() => {
+    const leave = () => { unloading.current = true; };
+    const restore = () => { unloading.current = false; };
+    window.addEventListener("beforeunload", leave);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", restore);
+    return () => { window.removeEventListener("beforeunload", leave); window.removeEventListener("pagehide", leave); window.removeEventListener("pageshow", restore); };
+  }, []);
 
   useEffect(() => {
-    if (loading || authenticating) return;
+    if (loading || authenticating || unloading.current || window.location.pathname !== pathname) return;
 
     const isAuthenticated = status === "authenticated";
     const isTeacherRoute = pathname === "/teacher" || pathname.startsWith("/teacher/");
@@ -202,7 +215,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [user, setUser] = useState<User | null>(null);
   const [authenticating, setAuthenticating] = useState(false);
-  const loading = status === "loading";
+  const hydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
+  const loading = status === "loading" || !hydrated;
 
   // Derive role from session
   const role = (session?.role as string | undefined) || null;

@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -90,9 +91,11 @@ function TeacherPracticeContent() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = loadSavedAiSettings();
-    setLlmProvider(saved.provider);
-    setGeneratorModel(saved.model);
+    return deferRequest(() => {
+      const saved = loadSavedAiSettings();
+      setLlmProvider(saved.provider);
+      setGeneratorModel(saved.model);
+    });
   }, []);
 
   const loadWorkspace = useCallback(async () => {
@@ -140,7 +143,7 @@ function TeacherPracticeContent() {
   }, [initialLessonId]);
 
   useEffect(() => {
-    void loadWorkspace();
+    return deferRequest(loadWorkspace);
   }, [loadWorkspace]);
 
   const availableLessons = useMemo(() => {

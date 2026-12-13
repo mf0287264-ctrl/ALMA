@@ -583,7 +583,7 @@ class StudentsService {
     const since = timeframe === 'week' ? new Date(Date.now() - 7 * 86400 * 1000) : null;
     const cohortObjIds = cohortStudents.map((s) => new ObjectId(s._id));
 
-    const [quizAttempts, assessmentSubs, recentSessions] = await Promise.all([
+    const [quizAttempts, assessmentSubs, recentSessions, challengeRooms] = await Promise.all([
       db.collection('quiz_attempts').find({
         student_id: { $in: cohortObjIds },
         ...(since ? { completed_at: { $gte: since } } : {}),
@@ -598,6 +598,9 @@ class StudentsService {
             status: 'completed',
             completed_at: { $gte: since },
           }).toArray()
+        : Promise.resolve([]),
+      since
+        ? db.collection('challenges').find({ participant_ids: { $in: cohortStudents.map((s) => String(s._id)) }, 'rounds.ended_at': { $gte: since } }).toArray()
         : Promise.resolve([]),
     ]);
 
@@ -620,6 +623,12 @@ class StudentsService {
       const key = String(sess.student_id);
       sessionsByStudent.set(key, (sessionsByStudent.get(key) || 0) + 1);
     }
+    const challengeXpByStudent = new Map();
+    for (const challenge of challengeRooms) {
+      for (const round of challenge.rounds || []) {
+        if (round.winner_id && new Date(round.ended_at) >= since) challengeXpByStudent.set(round.winner_id, (challengeXpByStudent.get(round.winner_id) || 0) + 10);
+      }
+    }
 
     const ranked = cohortStudents
       .map((s) => {
@@ -627,7 +636,7 @@ class StudentsService {
         const qCount = (quizByStudent.get(key) || []).length;
         const aCount = (assessByStudent.get(key) || []).length;
         const totalXp = since
-          ? (sessionsByStudent.get(key) || 0) * 50 + qCount * 25 + aCount * 50
+          ? (sessionsByStudent.get(key) || 0) * 50 + qCount * 25 + aCount * 50 + (challengeXpByStudent.get(key) || 0)
           : Math.max(s.xp || 0, (s.lessons_completed || 0) * 50 + qCount * 25 + aCount * 50);
         const fullName = `${s.first_name || ''} ${s.last_name || ''}`.trim() || 'Student';
         return {

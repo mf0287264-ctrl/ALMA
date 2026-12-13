@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import {
@@ -105,7 +106,7 @@ function AssessmentsMain() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    return deferRequest(loadAll);
   }, [loadAll]);
 
   const courseNameById = useMemo(() => {

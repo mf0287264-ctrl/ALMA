@@ -17,7 +17,7 @@ const SPECIALIZATIONS = [
 ];
 
 export default function TeacherRegisterPage() {
-  const { registerTeacher } = useAuth();
+  const { registerTeacher, loading: sessionLoading } = useAuth();
 
   const [specialization, setSpecialization] = useState(SPECIALIZATIONS[0]);
   const [showPassword, setShowPassword] = useState(false);
@@ -146,7 +146,7 @@ export default function TeacherRegisterPage() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading}>
+          <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading || sessionLoading}>
             {submitError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{submitError}</p>}
             {/* Name Fields (2 Columns) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -328,7 +328,7 @@ export default function TeacherRegisterPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || sessionLoading}
               className="w-full bg-[#f25c78] hover:bg-[#e04c68] active:scale-[0.98] text-white font-extrabold text-sm py-3.5 px-6 rounded-full transition-all shadow-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 mt-2"
             >
               {loading ? (

@@ -16,18 +16,20 @@ interface CaptionBubbleProps {
   onReplay: () => void;
   /** Adds an "Ask ALMA" button that sends the current sentence to the chat. */
   onAsk?: (sentence: string) => void;
+  /** Word starts mapped from provider alignment into the board timeline. */
+  wordStarts?: number[] | null;
 }
 
 /** What ALMA is saying right now, with the mascot and a progress dot per sentence. */
-export default function CaptionBubble({ caption, elapsed, talking, placeholder, onReplay, onAsk }: CaptionBubbleProps) {
+export default function CaptionBubble({ caption, elapsed, talking, placeholder, onReplay, onAsk, wordStarts }: CaptionBubbleProps) {
   const words = caption ? caption.text.split(/\s+/).filter(Boolean) : [];
 
   // Words light up in step with the sentence (timed from how long it stays on screen).
   const lit = !caption
     ? 0
-    : talking
-      ? Math.min(words.length, Math.floor(((elapsed - caption.time) / (caption.duration * 0.8)) * words.length) + 1)
-      : words.length;
+    : wordStarts?.length === words.length
+      ? wordStarts.filter((time) => time <= elapsed + 0.02).length
+      : Math.max(0, Math.min(words.length, Math.floor(((elapsed - caption.time) / caption.duration) * words.length) + 1));
 
   return (
     <div className="mt-3 flex min-h-[76px] items-center gap-3 rounded-2xl border border-[#fae2b8] bg-[#fff8ec] px-4 py-3">

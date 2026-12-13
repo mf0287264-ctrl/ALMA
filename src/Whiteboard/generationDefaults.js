@@ -1,9 +1,10 @@
 /** The default contract attached to every new lesson-generation request. */
 export const WHITEBOARD_GENERATION_DEFAULTS = {
-  version: 2,
+  version: 3,
   animation_mode: 'explanatory',
   detail_level: 'step_by_step',
   required_for_every_section: true,
+  narration_alignment: { version: 1, time_unit: 'seconds', clock: 'core_audio', script: 'verbatim_compiled_whiteboard_narration', cues: 'scene_id, start_seconds, end_seconds, optional word timings', preserve_authored_scenes: true },
   instructions: [
     'Create whiteboard.plan.beats for every section alongside its reading blocks.',
     'Use short spoken steps. Each step must explain one observable change: a comparison, assignment, branch, output, insertion, removal, or physical relationship.',
@@ -16,7 +17,8 @@ export const WHITEBOARD_GENERATION_DEFAULTS = {
     'Make remediation_blocks reteach the specific misconception with the same values or a small verified example. Use meaningful questions about the lesson rather than random trivia. Use different worked questions for the in-board prediction and the final checkpoint.',
     'Use a recap after the worked example. Keep meaning in text and diagrams so students who disable motion can still understand every step.',
     'Do not supply decorative looping motion. Movement must show where data or execution goes, what changes, or why a result follows.',
-    'Do not write x/y coordinates: supported layouts own the 800 by 500 geometry.'
+    'Do not write x/y coordinates: supported layouts own the 800 by 500 geometry.',
+    'After compiling the board, use its exact narration for the matching speech segment. Never replace the board with a summary while synthesizing audio. Return audio_timing cues from the final recording, keyed to draw_caption scene IDs; prefix and suffix audio are separate tracks. If exact cues are unavailable, leave them absent rather than claiming estimated words are provider alignment.'
   ],
   limits: { loop_values: 8, search_values: 10, sort_values: 7, collection_values: 6, collection_operations: 12 },
   example_plan: {

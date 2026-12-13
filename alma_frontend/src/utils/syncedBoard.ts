@@ -4,7 +4,7 @@ import type {
   SpeechSegment,
   StudentVisibility,
 } from "@/types/Lesson.type";
-import { stripWhiteboardMarkdown } from "@/utils/toWhiteboardPart";
+import { stripWhiteboardMarkdown, toWhiteboardPart } from "./toWhiteboardPart.ts";
 
 export function pickFigureIcon(text: string): string {
   const s = text.toLowerCase();
@@ -150,9 +150,49 @@ export function buildSyncedBoard(
   activeSegment: SpeechSegment | undefined,
   partIndex: number,
   totalParts: number,
+  audioTiming?: unknown,
 ): Record<string, unknown> {
   const rawText = aiNarration || activeSegment?.narration_text || "";
   const cleanNarration = stripWhiteboardMarkdown(rawText);
+  const selectedBoard = activeSegment?.whiteboard && typeof activeSegment.whiteboard === "object" ? activeSegment.whiteboard : Array.isArray(rawBoard.parts) && rawBoard.parts[partIndex] ? rawBoard.parts[partIndex] : rawBoard;
+  let authored = toWhiteboardPart(selectedBoard);
+  const bookend = totalParts > 1 && /^(introduction|intro\b|conclusion|summary|next steps|wrap up)/i.test(activeSegment?.topic_title || activeSegment?.title || "");
+  if (authored.scenes.length && totalParts > 1 && cleanNarration && !bookend) {
+    const captions = authored.scenes.filter((scene) => scene.action_type === "draw_caption");
+    let start = activeSegment?.board_start_seconds, end = activeSegment?.board_end_seconds;
+    if (start === undefined || end === undefined) {
+      outer: for (let first = 0; first < captions.length; first++) {
+        let text = "";
+        for (let last = first; last < captions.length; last++) {
+          text = stripWhiteboardMarkdown(`${text} ${captions[last].payload.content || ""}`);
+          if (text === cleanNarration) { start = captions[first].time_offset; end = captions[last + 1]?.time_offset || authored.duration_seconds; break outer; }
+          if (text.length > cleanNarration.length) break;
+        }
+      }
+    }
+    if (typeof start === "number" && typeof end === "number" && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start && end <= authored.duration_seconds) {
+      const pageStart = authored.scenes.filter((scene) => scene.action_type === "clear" && scene.time_offset <= start!).at(-1)?.time_offset || 0;
+      authored = { ...authored, narration: cleanNarration, duration_seconds: end - start, audio_url: null, audio_timing: null, scenes: authored.scenes.filter((scene) => scene.time_offset >= pageStart && scene.time_offset < end! && (scene.time_offset >= start! || !["draw_caption", "sandbox_question"].includes(scene.action_type))).map((scene) => ({ ...scene, time_offset: Math.max(0, scene.time_offset - start!), payload: scene.time_offset < start! ? { ...scene.payload, initial_snapshot: true, elapsed_offset: start! - scene.time_offset } : { ...scene.payload } })) };
+    }
+  }
+  if (authored.scenes.length && !bookend) {
+    // Recorded narration must describe this exact storyboard. Preserve every
+    // authored diagram, animation, caption, checkpoint and source timestamp.
+    const script = authored.narration || authored.scenes.filter((scene) => scene.action_type === "draw_caption").map((scene) => String(scene.payload.content || "")).join(" ");
+    const scriptMatches = !cleanNarration || !script || stripWhiteboardMarkdown(script) === cleanNarration;
+    return {
+      ...rawBoard,
+      ...authored,
+      parts: undefined,
+      id: `${lesson._id}-v${lesson.version_no}-sec${index}-part${partIndex}`,
+      title: authored.title === "Lesson" ? section.title : authored.title,
+      narration: script || cleanNarration || null,
+      duration_seconds: authored.duration_seconds,
+      learning_goals: section.covers_objectives || [],
+      summary: section.purpose || null,
+      ...(scriptMatches ? { ...(audioUrl ? { audio_url: audioUrl } : {}), ...(audioTiming || activeSegment?.audio_timing ? { audio_timing: audioTiming || activeSegment?.audio_timing } : {}) } : { audio_url: null, audio_sync_status: "mismatch" }),
+    };
+  }
   const aiSentences = cleanNarration
     ? cleanNarration.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean)
     : [];
@@ -234,7 +274,6 @@ export function buildSyncedBoard(
       payload: {
         code: aiCode,
         language: aiCodeLang,
-        ...(aiOutput ? { output: aiOutput } : {}),
         position: [120, 128],
         width: 560,
         title: `${aiCodeLang} · ${stripWhiteboardMarkdown(section.title)}`,
@@ -342,16 +381,26 @@ export function buildSyncedBoard(
         },
       });
       cursor += segDuration;
+      if (aiCode) {
+        const explicitLine = sentence.match(/\bline\s+(\d+)\b/i);
+        const lineNumber = explicitLine ? Number(explicitLine[1]) : undefined;
+        const outputMentioned = /\b(output|prints?|printed|result)\b/i.test(sentence);
+        if (lineNumber || (outputMentioned && aiOutput)) scenes.push({ id: `ai-code-step-${index}-${partIndex}-${idx}`, time_offset: Math.round((cursor - segDuration + 0.15) * 100) / 100, action_type: "draw_code_block", payload: { code: aiCode, language: aiCodeLang, position: [120, 128], width: 560, title: `${aiCodeLang} · ${stripWhiteboardMarkdown(section.title)}`, ...(lineNumber ? { active_line: lineNumber, highlight_lines: [lineNumber] } : {}), ...(outputMentioned && aiOutput ? { output: aiOutput } : {}) } });
+      }
     });
   }
 
   return {
     ...rawBoard,
+    parts: undefined,
     id: `${lesson._id}-v${lesson.version_no}-sec${index}-part${partIndex}`,
     title: headingTitle,
     narration: cleanNarration || rawBoard.narration || null,
     duration_seconds: estDuration,
     scenes,
+    learning_goals: section.covers_objectives || [],
+    summary: section.purpose || null,
+    audio_timing: audioTiming || activeSegment?.audio_timing || null,
     ...(audioUrl ? { audio_url: audioUrl } : {}),
   };
 }

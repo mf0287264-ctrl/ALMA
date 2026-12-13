@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -178,9 +179,11 @@ function AiLessonGenerationContent() {
     submitting || job?.status === "pending" || job?.status === "processing";
 
   useEffect(() => {
-    const saved = loadSavedAiSettings();
-    setLlmProvider(saved.provider);
-    setGeneratorModel(saved.model);
+    return deferRequest(() => {
+      const saved = loadSavedAiSettings();
+      setLlmProvider(saved.provider);
+      setGeneratorModel(saved.model);
+    });
   }, []);
 
   useEffect(() => {

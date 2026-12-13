@@ -32,7 +32,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
 const SceneView = memo(
   function SceneView({ scene, elapsed, glowing, animateAfter, scope, motionAllowed }: { scene: WhiteboardScene; elapsed: number; glowing: boolean; animateAfter: number; scope: string; motionAllowed: boolean }) {
     // Decided once, when the scene first appears.
-    const [fresh] = useState(() => scene.time_offset > animateAfter && elapsed - scene.time_offset < FRESH_SECONDS);
+    const [fresh] = useState(() => scene.payload.initial_snapshot !== true && scene.time_offset > animateAfter && elapsed - scene.time_offset < FRESH_SECONDS);
     const definition = Object.hasOwn(SCENES, scene.action_type) ? SCENES[scene.action_type] : null;
     if (!definition) return null;
 
@@ -45,7 +45,7 @@ const SceneView = memo(
         <g className={glowing ? "wb-current" : undefined}>
           <g className={`wb-in wb-in-${motion}${fresh ? "" : " wb-instant"}`}>
             <SceneScope.Provider value={scope}>
-              <Render id={`${scope}-${scene.id}`} p={scene.payload} elapsed={Math.max(0, elapsed - scene.time_offset)} motion={motionAllowed} />
+              <Render id={`${scope}-${scene.id}`} p={scene.payload} elapsed={Math.max(0, elapsed - scene.time_offset + (Number(scene.payload.elapsed_offset) || 0))} motion={motionAllowed} />
             </SceneScope.Provider>
           </g>
         </g>
@@ -148,7 +148,7 @@ export default function Whiteboard({
         >
           <g key={`${pageId}-${revision}`} className={pageTime > animateAfter && elapsed - pageTime < FRESH_SECONDS ? "wb-page-in" : undefined}>
           {scenes.map((scene) => (
-            <SceneView key={scene.id} scene={scene} elapsed={elapsed} animateAfter={animateAfter} scope={scope} motionAllowed={motion && !reducedMotion} glowing={glow && scene.time_offset >= currentSince} />
+            <SceneView key={scene.id} scene={scene} elapsed={elapsed} animateAfter={animateAfter} scope={scope} motionAllowed={motion && !reducedMotion} glowing={glow && scene.payload.initial_snapshot !== true && scene.time_offset >= currentSince} />
           ))}
           </g>
           <Pen at={pen} />

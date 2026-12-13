@@ -1,0 +1,58 @@
+{
+  "order": 1,
+  "title": "Trace a variable through assignment",
+  "purpose": "Explain how evaluating the right-hand expression changes a stored value, then predict the printed result.",
+  "covers_objectives": ["Trace a variable through successive assignments", "Distinguish assignment from printing"],
+  "blocks": [
+    { "type": "paragraph", "text": "Assignment evaluates the expression on the right before storing the result under the name on the left. A later assignment replaces the previous value. Printing reads the current value; it does not change that value." },
+    { "type": "code", "language": "Python", "code": "x = 4\nx = x + 2\nprint(x)", "expected_output": "6" }
+  ],
+  "whiteboard": {
+    "plan": {
+      "title": "Read, evaluate, store",
+      "beats": [
+        {
+          "layout": "statement", "title": "Read the right side first",
+          "say": "A variable is a name associated with a value that the program can read.",
+          "steps": [
+            { "say": "An assignment first evaluates the expression on its right using the current values.", "text": "Evaluate the right side" },
+            { "say": "The result becomes the new value associated with the name on the left.", "text": "Store the new value" }
+          ]
+        },
+        {
+          "layout": "boxes", "title": "Follow the value of x",
+          "say": "We will trace three instructions, predicting the update before revealing its result.",
+          "steps": [
+            { "say": "The first instruction stores four in x. The name now refers to the number four.", "line": "x = 4", "set": ["x", "4"] },
+            { "say": "Before evaluating the next assignment, predict which value x will contain after adding two.", "ask": { "title": "Pause and predict", "question": "The program has stored x = 4. Its next instruction is x = x + 2. What number will x contain after that instruction?", "answer": "6", "hint": "Read the current value of x on the right before replacing the value on the left.", "explanation": "The expression reads four and adds two. The result, six, is stored back in x.", "code": "x = 4\nx = x + 2" } },
+            { "say": "The right side reads four and adds two, producing six. Assignment replaces x's old value with six.", "line": "x = x + 2", "set": ["x", "6"] },
+            { "say": "Printing reads the current value of x, so the output is six and x remains unchanged.", "line": "print(x)", "output": ["6"] }
+          ]
+        },
+        {
+          "layout": "recap", "title": "Explain the change",
+          "steps": [
+            { "say": "Evaluate the right-hand expression first, using the values that are already stored.", "text": "Read → evaluate → store" },
+            { "say": "Assignment changes the stored value. Printing displays that value without changing it.", "text": "Assignment changes; print displays" }
+          ]
+        }
+      ]
+    }
+  },
+  "diagnostic_check": {
+    "concept_tag": "assignment_update",
+    "question_text": "This program first stores seven in score, then updates score by adding three before printing it. What number does the final instruction print?",
+    "code_snippet": "score = 7\nscore = score + 3\nprint(score)",
+    "options": ["10", "7", "3", "73"],
+    "correct_answer": "10",
+    "misconception_map": {
+      "7": "You kept the initial value and skipped the second assignment, which replaces seven with the evaluated sum.",
+      "3": "Three is the amount added, while the expression also includes the current stored value of seven.",
+      "73": "These values are numbers, so the addition operator calculates a sum rather than joining two strings together."
+    },
+    "explanation": "The first assignment stores seven. The next expression reads that seven and adds three, giving ten. Assignment stores ten back in score. Printing then reads the current value, so the program prints ten rather than either of the earlier operands."
+  },
+  "remediation_blocks": [
+    { "type": "paragraph", "text": "Trace the update in two separate steps: read the old score on the right, then calculate seven plus three. Only after obtaining ten do you replace the value stored on the left. Printing uses this updated value." }
+  ]
+}

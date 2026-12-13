@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { use, useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
@@ -206,7 +207,7 @@ function TeacherCourseBuilder({ params }: { params: Promise<{ id: string }> }) {
   }, [courseId]);
 
   useEffect(() => {
-    void loadCourseAndLessons();
+    return deferRequest(loadCourseAndLessons);
   }, [loadCourseAndLessons]);
 
   const courseLessonIds = useMemo(() => {

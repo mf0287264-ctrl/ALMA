@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
 import MangoIcon from "@/components/MangoIcon";
 import api from "@/services/api";
 import { apiError } from "@/lib/api-error";
 import { AlertCircle, ArrowRight, Flame, RefreshCw, Trophy } from "lucide-react";
+import ChallengeLobby from "@/components/challenges/ChallengeLobby";
 
 interface LeaderboardEntry {
   rank: number;
@@ -25,6 +26,7 @@ interface ChallengeItem {
   topic: string;
   questions_count: number;
   href: string;
+  subtitle?: string;
 }
 
 interface LeaderboardPayload {
@@ -56,7 +58,16 @@ export default function CompetitionPage() {
     setError(null);
     try {
       const res = await api.get(`/students/leaderboard?timeframe=${tf}`);
-      setData(res.data?.data || null);
+      const raw = res.data?.data;
+      const myEntry = raw?.entries?.find((entry: { is_me: boolean }) => entry.is_me);
+      setData(raw ? {
+        timeframe: tf,
+        grade_level: raw.scope_label || myEntry?.grade_level || "Your cohort",
+        me: { name: myEntry?.display_name || "Student", first_name: (myEntry?.display_name || "Student").split(" ")[0], rank: raw.my_rank ?? null, total_xp: raw.my_xp || 0, current_streak: raw.my_streak || 0, lessons_completed: myEntry?.lessons_completed || 0, quiz_accuracy: raw.my_quiz_accuracy ?? null, class_avg_accuracy: raw.class_avg_accuracy ?? null },
+        leaderboard: (raw.entries || []).map((entry: { rank: number; student_id: string; display_name: string; is_me: boolean; total_xp: number; current_streak: number; lessons_completed: number }) => ({ rank: entry.rank, student_id: entry.student_id, student: entry.display_name, isMe: entry.is_me, totalXP: entry.total_xp, current_streak: entry.current_streak, lessons_completed: entry.lessons_completed })),
+        total_students: raw.total_participants || 0,
+        challenges: raw.challenges || [],
+      } : null);
     } catch (err) {
       setError(apiError(err, "Could not load leaderboard data."));
     } finally {
@@ -65,7 +76,9 @@ export default function CompetitionPage() {
   }, []);
 
   useEffect(() => {
-    void loadLeaderboard(timeframe);
+    let active = true;
+    queueMicrotask(() => { if (active) void loadLeaderboard(timeframe); });
+    return () => { active = false; };
   }, [timeframe, loadLeaderboard]);
 
   const me = data?.me;
@@ -82,12 +95,15 @@ export default function CompetitionPage() {
             STUDENT WORKSPACE
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-[#10292e] tracking-tight">
-            Competition &amp; leaderboard
+            Competition
           </h1>
           <p className="text-xs sm:text-sm text-[#607274] mt-1 font-medium">
-            Compete with your classmates, build real XP from lessons &amp; quizzes, and climb the ranks.
+            Challenge a friend live, sharpen your programming skills, and climb the ranks.
           </p>
         </div>
+
+        <Suspense fallback={<div className="mb-8 rounded-3xl bg-white p-8 text-sm text-[#607274]">Loading live challenges…</div>}><ChallengeLobby /></Suspense>
+        <h2 className="mb-5 flex items-center gap-2 text-xl font-extrabold text-[#10292e]"><Trophy className="h-5 w-5 text-[#118a80]" /> Class leaderboard</h2>
 
         {loading && (
           <div className="py-24 flex flex-col items-center justify-center gap-3">
@@ -267,7 +283,7 @@ export default function CompetitionPage() {
                   <div className="flex items-center gap-2 mb-4">
                     <Trophy className="w-4 h-4 text-[#ffa11f]" />
                     <h3 className="font-extrabold text-base text-[#10292e]">
-                      Available challenges
+                      Independent practice
                     </h3>
                   </div>
 
@@ -288,7 +304,7 @@ export default function CompetitionPage() {
                               {ch.title}
                             </p>
                             <p className="text-[11px] text-[#607274]">
-                              {ch.topic} · {ch.questions_count} questions
+                              {ch.subtitle || `${ch.questions_count || 0} questions`}
                             </p>
                           </div>
                           <ArrowRight className="w-4 h-4 text-[#118a80] shrink-0" />

@@ -69,6 +69,10 @@ const studentSchema = new mongoose.Schema(
     current_streak: { type: Number, default: 0 },
     longest_streak: { type: Number, default: 0 },
     lessons_completed: { type: Number, default: 0 },
+    xp: { type: Number, default: 0 },
+    challenge_points: { type: Number, default: 0 },
+    challenge_wins: { type: Number, default: 0 },
+    challenge_awards: [{ type: String }],
 
     // Adaptive tracking for personalized greetings and proactive help
     struggling_concepts: [conceptStruggleSchema],

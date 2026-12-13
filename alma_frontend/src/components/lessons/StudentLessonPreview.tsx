@@ -21,6 +21,7 @@ import {
   getSegmentsForSection,
 } from "@/utils/syncedBoard";
 import api, { toProxyAudioUrl } from "@/services/api";
+import { deferRequest } from "@/lib/defer-request";
 
 export default function StudentLessonPreview({
   lessonDoc,
@@ -44,10 +45,11 @@ export default function StudentLessonPreview({
   const [autoPlayPart, setAutoPlayPart] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [narrationText, setNarrationText] = useState<string | null>(null);
+  const [audioAlignment, setAudioAlignment] = useState<{ key: string; timing: unknown }>({ key: "", timing: null });
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [audioRetryNonce, setAudioRetryNonce] = useState(0);
-  const audioCacheRef = useRef<Map<string, { url: string; text: string | null }>>(
+  const audioCacheRef = useRef<Map<string, { url: string; text: string | null; timing?: unknown }>>(
     new Map(),
   );
 
@@ -76,13 +78,17 @@ export default function StudentLessonPreview({
   })();
 
   useEffect(() => {
-    setSectionIdx(0);
-    setSegmentIdx(0);
-    setAutoPlayPart(false);
-    setAudioRetryNonce(0);
+    return deferRequest(() => {
+      setSectionIdx(0);
+      setSegmentIdx(0);
+      setAutoPlayPart(false);
+      setAudioRetryNonce(0);
+    });
   }, [lessonDoc._id, lessonDoc.current_version_no]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const cancel = deferRequest(() => {
     if (!previewLesson._id || !section) {
       setAudioUrl(null);
       setNarrationText(null);
@@ -95,6 +101,7 @@ export default function StudentLessonPreview({
     if (audioRetryNonce === 0) {
       const cached = audioCacheRef.current.get(cacheKey);
       if (cached) {
+        setAudioAlignment({ key: cacheKey, timing: cached.timing || activeSegment?.audio_timing || null });
         setAudioUrl(cached.url);
         setNarrationText(cached.text ?? fallbackText);
         setAudioLoading(false);
@@ -102,6 +109,7 @@ export default function StudentLessonPreview({
         return;
       }
       if (embeddedAudioUrl) {
+        setAudioAlignment({ key: cacheKey, timing: activeSegment?.audio_timing || null });
         audioCacheRef.current.set(cacheKey, {
           url: embeddedAudioUrl,
           text: fallbackText,
@@ -114,7 +122,6 @@ export default function StudentLessonPreview({
       }
     }
 
-    const controller = new AbortController();
     setAudioLoading(true);
     setAudioError(null);
     setNarrationText(fallbackText);
@@ -138,9 +145,10 @@ export default function StudentLessonPreview({
             ? bundle.core_text.trim()
             : fallbackText;
         if (!controller.signal.aborted) {
+          setAudioAlignment({ key: cacheKey, timing: bundle?.audio_timing || null });
           setNarrationText(coreText);
           if (proxied) {
-            audioCacheRef.current.set(cacheKey, { url: proxied, text: coreText });
+            audioCacheRef.current.set(cacheKey, { url: proxied, text: coreText, timing: bundle?.audio_timing || null });
             setAudioUrl(proxied);
             setAudioError(null);
           } else {
@@ -158,18 +166,28 @@ export default function StudentLessonPreview({
         }
       });
 
-    return () => controller.abort();
+    });
+    return () => { cancel(); controller.abort(); };
   }, [
     previewLesson._id,
     previewLesson.version_no,
     section,
     activeSegmentOrder,
     activeSegment?.narration_text,
+    activeSegment?.audio_timing,
     embeddedAudioUrl,
     audioRetryNonce,
     user?._id,
     user?.id,
   ]);
+
+  const alignmentKey = `${previewLesson._id}:${previewLesson.version_no}:${activeSegmentOrder}`;
+  const effectiveAudioTiming = audioAlignment.key === alignmentKey ? audioAlignment.timing : activeSegment?.audio_timing || null;
+  const board = useMemo(() => {
+    const source = section?.whiteboard;
+    if (!section || !source || typeof source !== "object" || Array.isArray(source)) return source;
+    return buildSyncedBoard(source as Record<string, unknown>, previewLesson, section, safeIdx, audioUrl, narrationText || activeSegment?.narration_text || null, activeSegment, safeSegIdx, sectionSegments.length, effectiveAudioTiming);
+  }, [section, previewLesson, safeIdx, audioUrl, narrationText, activeSegment, safeSegIdx, sectionSegments.length, effectiveAudioTiming]);
 
   if (!previewLesson.sections.length || !section) {
     return (
@@ -188,23 +206,6 @@ export default function StudentLessonPreview({
   const showBoard = boardAvailable && view === "watch";
   const hasMoreParts = safeSegIdx < sectionSegments.length - 1;
   const lastSection = safeIdx === previewLesson.sections.length - 1;
-
-  const board =
-    section.whiteboard &&
-    typeof section.whiteboard === "object" &&
-    !Array.isArray(section.whiteboard)
-      ? buildSyncedBoard(
-          section.whiteboard as Record<string, unknown>,
-          previewLesson,
-          section,
-          safeIdx,
-          audioUrl,
-          narrationText || activeSegment?.narration_text || null,
-          activeSegment,
-          safeSegIdx,
-          sectionSegments.length,
-        )
-      : section.whiteboard;
 
   return (
     <div className="space-y-5">

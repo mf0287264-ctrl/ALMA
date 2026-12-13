@@ -31,6 +31,7 @@ const allowed = new Set([
   "messages",
   "teacher-groups",
   "health",
+  "challenges",
 ]);
 const longAiPaths = new Set([
   "curriculum",

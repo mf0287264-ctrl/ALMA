@@ -6,6 +6,9 @@ const protectedAccountFields = new Set([
   "password_hash",
   "is_active",
   "xp",
+  "challenge_points",
+  "challenge_wins",
+  "challenge_awards",
   "current_streak",
   "longest_streak",
   "lessons_completed",
@@ -143,6 +146,8 @@ export function sanitizeResponse(
     "school_name",
     "grade_level",
     "role",
+    // This is the authenticated viewer's relationship to the public profile.
+    "friendship_status",
   ]);
   return Object.fromEntries(
     Object.entries(value)

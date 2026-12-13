@@ -8,6 +8,7 @@ import { httpError } from "../../Security/input.js";
 import { aiJsonRequest, isAiBackendConfigured } from "../../Utils/aiClient.js";
 import { normalizeAudioUrl } from "../../Utils/aiNormalizer.js";
 import { activeLessonVersion, publishedLessonDocument } from "../../Whiteboard/lessonSummary.js";
+import { normalizeNarrationTiming } from "../../Whiteboard/audioTiming.js";
 
 function sanitizeStudentProfile(student, sessions = []) {
   if (!student) return null;
@@ -295,13 +296,17 @@ class RuntimeService {
     const section = sectionIdx >= 0 ? version.sections[sectionIdx] : version?.sections?.[segOrderNum - 1];
     const segmentIdx = version?.segments?.findIndex((s) => Number(s.order_in_lesson) === segOrderNum) ?? -1;
     const segment = segmentIdx >= 0 ? version.segments[segmentIdx] : version?.segments?.[segOrderNum - 1];
+    const coreScript = segment?.narration_text || section?.whiteboard?.narration || "";
+    const cleanScript = (value) => String(value || "").replace(/\s+/g, " ").trim();
+    const boardMatchesScript = cleanScript(section?.whiteboard?.narration) === cleanScript(coreScript);
 
     const usePersonalized = body.use_personalized ?? true;
-    const cachedUrl = normalizeAudioUrl(section?.whiteboard?.audio_url || segment?.audio_url);
+    const cachedUrl = normalizeAudioUrl(segment?.audio_url || (boardMatchesScript ? section?.whiteboard?.audio_url : null));
     const cachedBundle = cachedUrl
       ? {
           segment_order: segOrderNum,
-          core_text: segment?.narration_text || section?.whiteboard?.narration || "",
+          core_text: coreScript,
+          audio_timing: normalizeNarrationTiming(segment?.audio_timing || (boardMatchesScript ? section?.whiteboard?.audio_timing : null)),
           core_audio_url: cachedUrl,
           core_cached: true,
           core_provider: body.provider || "elevenlabs",
@@ -332,6 +337,8 @@ class RuntimeService {
             ...(body.voice_name ? { voice_name: body.voice_name } : {}),
             speaking_rate: body.speaking_rate ?? 1.0,
             use_personalized: usePersonalized,
+            ...(coreScript ? { narration_text: coreScript, narration_script_hash: crypto.createHash("sha256").update(coreScript).digest("hex"), audio_timing_version: 1 } : {}),
+            ...(boardMatchesScript && Array.isArray(section?.whiteboard?.scenes) ? { whiteboard_captions: section.whiteboard.scenes.filter((scene) => scene.action_type === "draw_caption").map((scene) => ({ scene_id: scene.id, text: scene.payload?.content || "", time_offset: scene.time_offset })) } : {}),
           },
           authHeader,
           fetchImpl,
@@ -345,34 +352,27 @@ class RuntimeService {
     }
 
     const normalizedCoreUrl = normalizeAudioUrl(bundle?.core_audio_url);
+    if (coreScript && bundle?.core_text && cleanScript(bundle.core_text) !== cleanScript(coreScript)) {
+      if (cachedBundle && !body.force_regenerate) return cachedBundle;
+      throw httpError(409, "The voice script differs from this lesson. Regenerate the audio for the current written explanation.");
+    }
+    const audioTiming = normalizeNarrationTiming(bundle?.audio_timing);
     if (normalizedCoreUrl && lesson?._id && Array.isArray(lesson.versions) && version?.version_no != null) {
       try {
-        const updatedVersions = lesson.versions.map((v) => {
-          if (v?.version_no !== version.version_no) return v;
-          const nextSections = (v.sections || []).map((s, idx) => {
-            const matches = Number(s.order ?? idx + 1) === segOrderNum;
-            if (!matches) return s;
-            return {
-              ...s,
-              whiteboard: s.whiteboard
-                ? { ...s.whiteboard, audio_url: normalizedCoreUrl }
-                : { narration: bundle.core_text || null, audio_url: normalizedCoreUrl, duration_seconds: 45, scenes: [] },
-            };
-          });
-          const nextSegments = (v.segments || []).map((s, idx) => {
-            const matches = Number(s.order_in_lesson ?? idx + 1) === segOrderNum;
-            return matches ? { ...s, audio_url: normalizedCoreUrl } : s;
-          });
-          return { ...v, sections: nextSections, segments: nextSegments };
-        });
-        await lessonsRepository.update(lesson._id, { versions: updatedVersions });
+        const versionIndex = lesson.versions.findIndex((item) => item.version_no === version.version_no);
+        const localSegment = lesson.versions[versionIndex]?.segments?.findIndex((item, idx) => Number(item.order_in_lesson ?? idx + 1) === segOrderNum) ?? -1;
+        const localSection = lesson.versions[versionIndex]?.sections?.findIndex((item, idx) => Number(item.order ?? idx + 1) === segOrderNum) ?? -1;
+        // Only audio fields change. Concurrent teacher edits, questions and
+        // lesson versions are never replaced with an older fetched document.
+        await lessonsRepository.attachNarrationAudio(lesson._id, { versionIndex, versionNo: version.version_no, segmentIndex: localSegment, sectionIndex: boardMatchesScript ? localSection : -1, script: coreScript, audioUrl: normalizedCoreUrl, audioTiming });
       } catch {}
     }
 
     return {
       ...bundle,
+      audio_timing: audioTiming,
       prefix_text: bundle?.prefix_text ?? null,
-      core_text: bundle?.core_text ?? segment?.narration_text ?? section?.whiteboard?.narration ?? "",
+      core_text: bundle?.core_text ?? coreScript,
       suffix_text: bundle?.suffix_text ?? null,
       core_audio_url: normalizedCoreUrl,
       prefix_audio_url: normalizeAudioUrl(bundle?.prefix_audio_url),

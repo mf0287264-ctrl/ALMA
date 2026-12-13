@@ -7,6 +7,7 @@ const CONTROL_SCENES = new Set(["clear", "camera", "draw_caption", "sandbox_ques
 const PEN_SECONDS = 1.1;
 
 export interface Caption {
+  id: string;
   time: number;
   text: string;
   /** Seconds the sentence stays on screen (estimated reading/speaking time). */
@@ -92,6 +93,7 @@ export function getBoardState(scenes: WhiteboardScene[], elapsed: number): Board
     } else if (type === "draw_caption") {
       const text = String(payload.content ?? "");
       state.caption = {
+        id: scene.id,
         time: scene.time_offset,
         text,
         duration: Math.max(0.1, Number(payload.estimatedDurationSeconds) || Math.max(2.4, text.split(/\s+/).length / 2.6)),

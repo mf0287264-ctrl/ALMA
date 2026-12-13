@@ -134,6 +134,20 @@ class LessonsRepository {
     return await this.findById(existing._id);
   }
 
+  async attachNarrationAudio(id, { versionIndex, versionNo, segmentIndex, sectionIndex, script, audioUrl, audioTiming }) {
+    const version = `versions.${versionIndex}`;
+    const objectId = ObjectId.isValid(String(id)) ? new ObjectId(String(id)) : id;
+    for (const [index, kind, textKey] of [[segmentIndex, 'segments', 'narration_text'], [sectionIndex, 'sections', 'whiteboard.narration']]) {
+      if (index < 0) continue;
+      const target = `${version}.${kind}.${index}`;
+      const audio = kind === 'sections' ? `${target}.whiteboard` : target;
+      await this.collection.updateOne(
+        { _id: objectId, [`${version}.version_no`]: versionNo, [`${target}.${textKey}`]: script },
+        { $set: { [`${audio}.audio_url`]: audioUrl, [`${audio}.audio_timing`]: audioTiming || null, updated_at: new Date() } },
+      );
+    }
+  }
+
   async delete(id) {
     const existing = await this.findById(id);
     if (!existing) return { deletedCount: 0 };

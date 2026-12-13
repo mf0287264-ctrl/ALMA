@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
@@ -97,7 +98,7 @@ export default function StudentPerformancePage() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    return deferRequest(loadData);
   }, [loadData]);
 
   const grades = useMemo(() => {

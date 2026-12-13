@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import { useEffect, useState } from "react";
 import { Loader2, MessageCircle, Send, X } from "lucide-react";
@@ -37,7 +38,7 @@ export default function AskAlmaPanel({
 
   useEffect(() => {
     if (initialQuestion) {
-      setQuestion(`Can you explain this part: "${initialQuestion}"`);
+      return deferRequest(() => setQuestion(`Can you explain this part: "${initialQuestion}"`));
     }
   }, [initialQuestion]);
 

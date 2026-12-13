@@ -58,10 +58,10 @@ function ClassCodeForm() {
         <div className="mb-6 flex justify-center"><MangoIcon size={110} animated /></div>
         <h1 className="text-center text-3xl font-extrabold text-[#10292e] sm:text-4xl">Join your class</h1>
         <p className="mt-3 text-center text-[#5a6e70]">Paste the full code your teacher gave you.</p>
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate aria-busy={joining}>
+        <form method="post" onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate aria-busy={joining || checkingSession}>
           <div>
             <label htmlFor="class-code" className="mb-2 block text-sm font-bold text-[#10292e]">Class code</label>
-            <input id="class-code" name="class_code" type="text" value={code} onChange={(event) => setEditedCode(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} placeholder="ALMA-…" aria-invalid={!!error} aria-describedby={error ? "class-code-error" : "class-code-help"} className="w-full rounded-2xl border border-[#d2dcd7] bg-white px-4 py-4 font-mono text-base text-[#10292e]" />
+            <input id="class-code" name="class_code" type="text" value={code} onChange={(event) => setEditedCode(event.target.value)} disabled={checkingSession || joining} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} placeholder="ALMA-…" aria-invalid={!!error} aria-describedby={error ? "class-code-error" : "class-code-help"} className="w-full rounded-2xl border border-[#d2dcd7] bg-white px-4 py-4 font-mono text-base text-[#10292e]" />
             <p id="class-code-help" className="mt-2 text-sm text-[#5a6e70]">Keep the letters, numbers, and hyphens in the code.</p>
           </div>
           {error && <p id="class-code-error" role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}

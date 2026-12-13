@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -132,13 +133,12 @@ function PracticeArenaContent() {
   }
 
   useEffect(() => {
-    void loadPracticeList();
+    return deferRequest(loadPracticeList);
   }, []);
 
   useEffect(() => {
     if (!selectedSetId) {
-      setActiveSet(null);
-      return;
+      return deferRequest(() => setActiveSet(null));
     }
     void api
       .get(`/practice/${encodeURIComponent(selectedSetId)}`)

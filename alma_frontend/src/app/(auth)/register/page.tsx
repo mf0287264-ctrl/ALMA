@@ -8,7 +8,7 @@ import { useAuth } from "@/app/_Context/AuthContext";
 import { loginDestination } from "@/lib/auth-routes";
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loading: sessionLoading } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -109,7 +109,7 @@ export default function RegisterPage() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading}>
+          <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading || sessionLoading}>
             {submitError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{submitError}</p>}
             {/* Full Name */}
             <div>
@@ -254,7 +254,7 @@ export default function RegisterPage() {
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || sessionLoading}
                 className="w-full bg-[#ffa11f] hover:brightness-95 active:scale-[0.98] text-[#10292e] font-bold text-base py-3.5 rounded-full cursor-pointer transition-all shadow-sm flex items-center justify-center disabled:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#ffa11f]"
               >
                 {loading ? "Creating account..." : "Create account"}

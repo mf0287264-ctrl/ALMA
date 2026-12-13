@@ -260,7 +260,7 @@ export function createApiAccessGuard({
           user = req.authUser;
         if (
           !collectionNames[kind] &&
-          !["auth", "users", "messages", "health", "curriculum", "runtime", "audio"].includes(kind)
+          !["auth", "users", "messages", "health", "curriculum", "runtime", "audio", "challenges"].includes(kind)
         )
           throw httpError(404, "Resource not found.");
         if (publicCredential(req)) {
@@ -295,6 +295,8 @@ export function createApiAccessGuard({
         if (kind === "practice" && !["student", "teacher", "admin"].includes(user.role))
           throw httpError(403, "Access denied.");
         if (kind === "messages" && user.role !== "student")
+          throw httpError(403, "Student access is required.");
+        if (kind === "challenges" && user.role !== "student")
           throw httpError(403, "Student access is required.");
         if (user.role === "student" && ["teacher-groups", "messages"].includes(kind)) req.publicProfiles = true;
         if (

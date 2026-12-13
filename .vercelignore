@@ -1,3 +1,10 @@
 tests/
 uploads/
 *.md
+.env
+.env.*
+.alma-local/
+alma_frontend/.next/
+alma_frontend/.next-*/
+alma_frontend/test-results/
+alma_frontend/playwright-report/

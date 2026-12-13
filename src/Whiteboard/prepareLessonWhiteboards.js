@@ -50,11 +50,11 @@ export function simpleLoop(source) {
 function describeLine(line, index) {
   const value = line.trim();
   const assignment = value.match(/^([A-Za-z_]\w*)\s*=\s*(?!=)(.+)$/);
-  if (assignment) return `Store the value of ${assignment[2]} in ${assignment[1]}.`;
+  if (assignment) return `Evaluate ${assignment[2]} on the right, then store that value in ${assignment[1]}. Assignment replaces the previous value associated with the name.`;
   if (value.startsWith('print(')) return `This instruction displays ${value.slice(6,-1)} in the output.`;
-  if (value.startsWith('return ')) return `Return ${value.slice(7)} to the caller.`;
+  if (value.startsWith('return ')) return `Return ${value.slice(7)} to the caller. This finishes the current function call and supplies a value that the calling code can use.`;
   if (value.startsWith('for ')) return 'This loop visits the values in its sequence. The indented body runs for each value.';
-  if (value.startsWith('def ')) return `Define the reusable function ${value.slice(4).split('(')[0]}.`;
+  if (value.startsWith('def ')) return `Define the reusable function ${value.slice(4).split('(')[0]}. Its indented body runs when the function is called; defining it alone does not run those instructions.`;
   if (value.startsWith('if ')) return `Check the condition ${value.slice(3).replace(/:$/, '')}. Run the indented branch when it is true.`;
   if (value.startsWith('#')) return `The comment explains: ${value.slice(1).trim()}`;
   return `Read instruction ${index + 1}: ${value}`;
@@ -104,8 +104,9 @@ export function planFromSection(section) {
     }
   }
   if (!beats.length) return null;
-  beats.push({ layout: 'recap', title: 'Check your understanding', steps: [{ say: 'Revisit the worked steps and explain how the inputs led to the result.', text: 'Input → steps → result' }] });
-  return { beats };
+  const goals = Array.isArray(section.covers_objectives) ? section.covers_objectives.filter(value => typeof value === 'string' && value.trim()).slice(0, 3) : [];
+  beats.push({ layout: 'recap', title: 'Check your understanding', steps: [...goals.map(goal => ({ say: `Check this learning goal: ${cleanMarkdown(goal)}. Use the worked example to explain your reasoning.`, text: clip(goal, 52) })), { say: 'Revisit the worked steps and explain how the inputs led to the result. Identify the instruction that changed the value and justify the final output.', text: 'Input → steps → result' }] });
+  return { title: section.title, beats };
 }
 
 /** Called by lesson create/update, so plans are compiled before they are stored. */
@@ -120,7 +121,7 @@ export function prepareLessonWhiteboards(data, { preserveExisting = false, upgra
       if (!explicitPlan && Array.isArray(existing?.scenes) && existing.scenes.length) return section;
       const plan = explicitPlan ?? planFromSection(section);
       if (!plan) return section;
-      try { return { ...section, whiteboard: { ...existing, ...buildWhiteboard(plan), plan } }; }
+      try { return { ...section, whiteboard: { ...existing, ...buildWhiteboard(plan), plan, learning_goals: section.covers_objectives || [], summary: section.purpose || null } }; }
       catch (error) { error.statusCode = 400; throw error; }
   };
   let prepared = data;

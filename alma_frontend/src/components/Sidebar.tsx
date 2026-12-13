@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 import FriendsPopover from "./FriendsPopover";
 import MessagesPopover from "./MessagesPopover";
+import { useLiveChallenges } from "@/app/_Context/LiveChallengeContext";
 
 interface NavItem {
   label: string;
@@ -121,6 +123,8 @@ const STUDENT_SECTIONS: NavSection[] = [
 export default function Sidebar({ className = "" }: { className?: string }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const challengeFeed = useLiveChallenges();
+  const incomingChallenges = (challengeFeed.data?.challenges.filter((room) => room.state === "invited" && room.invitee_id === room.me_id).length || 0) + (challengeFeed.data?.league_invitation_count || 0);
   const { isCollapsed, isAnimating, toggleCollapsed } = useSidebar();
   const { isOpen: mobileMenuOpen, close: closeMobileMenu, toggle: toggleMobileMenu } = useMobileNavigation(pathname);
   const [friendsPopoverOpen, setFriendsPopoverOpen] = useState(false);
@@ -140,7 +144,7 @@ export default function Sidebar({ className = "" }: { className?: string }) {
 
   useEffect(() => {
     if (user?.role !== "student") return;
-    void fetchNotifications();
+    const cancelInitial = deferRequest(fetchNotifications);
     const interval = setInterval(() => {
       if (!document.hidden) void fetchNotifications();
     }, 15000);
@@ -153,6 +157,7 @@ export default function Sidebar({ className = "" }: { className?: string }) {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(NOTIFY_UPDATED_EVENT, onUpdated);
     return () => {
+      cancelInitial();
       clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -238,6 +243,7 @@ export default function Sidebar({ className = "" }: { className?: string }) {
                             {item.badge}
                           </span>
                         )}
+                        {item.href === "/compete" && incomingChallenges > 0 && <CountBadge count={incomingChallenges} />}
                       </Link>
                     );
                   })}
@@ -427,6 +433,7 @@ export default function Sidebar({ className = "" }: { className?: string }) {
                       </div>
 
                       {/* Badge indicator */}
+                      {item.href === "/compete" && incomingChallenges > 0 && <CountBadge count={incomingChallenges} />}
                       {item.badge !== undefined && item.badge !== null &&
                         (isCollapsed ? (
                           <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#ffa11f] text-[#10292e] text-[8px] font-black flex items-center justify-center shadow-xs">

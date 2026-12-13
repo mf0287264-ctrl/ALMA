@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import Link from "next/link";
@@ -98,7 +99,7 @@ function CoursesContent() {
   }, []);
 
   useEffect(() => {
-    void fetchCourses();
+    return deferRequest(fetchCourses);
   }, [fetchCourses]);
 
   const openCreateModal = () => {

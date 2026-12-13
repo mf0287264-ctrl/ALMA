@@ -1,5 +1,15 @@
 # ALMA Frontend — Architecture & Team Guidelines
 
+For the AI generation, whiteboard, narration and live challenge contracts, see [the AI engineer handoff](docs/AI_ENGINEER_HANDOFF.md) and its validated section example.
+
+For the actual Chromium/Firefox friend matches, screenshots and creative follow-up ideas, see [live challenge verification](docs/LIVE_CHALLENGE_VERIFICATION.md).
+
+For Bug Hunt, private weekly leagues, best-of-three rematches and deployment compatibility, see [challenge rivalries](docs/CHALLENGE_RIVALRIES.md).
+
+For the two-browser Bug Hunt rivalry results and production checks, see [the verification report](docs/BUG_HUNT_RIVALRY_VERIFICATION.md).
+
+For prioritized improvements across the rest of the application, see [the project roadmap](docs/PROJECT_IMPROVEMENT_ROADMAP.md).
+
 Welcome to the **ALMA** frontend application! This project is built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
 
 This guide outlines our project architecture, folder conventions, and coding patterns so our team can collaborate seamlessly.
@@ -250,6 +260,8 @@ Configured in `tsconfig.json`:
 
 ## 11. Scripts
 
+The development server listens on all network interfaces. Other devices on the same Wi-Fi can open `http://<your-computer-IP>:3000`. Set `NEXTAUTH_URL` to that address in `.env.local`; keep `BACKEND_API_URL` pointing to the backend on this computer. For direct backend network access, set its `HOST=0.0.0.0` and include the frontend network address in `CORS_ORIGINS`. Development asset origins and the reload socket support the computer's network address.
+
 ```bash
 # Run local dev server with Turbopack
 npm run dev
@@ -264,10 +276,16 @@ npm run build
 npm start
 
 # Check registration, sign-in, session refresh, navigation, and responsive pages
-# Start a local MongoDB instance first; tests create and remove an isolated database.
+# Tests start disposable MongoDB automatically; a configured local URI is also supported.
 npx playwright install chromium firefox webkit
 npm run test:e2e
 
 # If your local MongoDB uses a different port:
 ALMA_E2E_MONGODB_URI=mongodb://127.0.0.1:27018 npm run test:e2e
+
+# After a production build, exercise the same flows against next start:
+ALMA_E2E_PRODUCTION=1 npm run test:e2e
+
+# On macOS, use a visible browser for audible narration checks:
+ALMA_E2E_PRODUCTION=1 npm run test:e2e -- --headed
 ```

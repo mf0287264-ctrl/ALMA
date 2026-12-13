@@ -116,7 +116,9 @@ class ParentsService {
     delete data.child_student_code;
 
     if (!data.parent_code) {
-      data.parent_code = `PAR-${Math.floor(1000 + Math.random() * 9000)}`;
+      const accountId = new ObjectId();
+      data._id = accountId;
+      data.parent_code = `PAR-${accountId.toHexString().toUpperCase()}`;
     }
     if (data.is_active === undefined) {
       data.is_active = true;

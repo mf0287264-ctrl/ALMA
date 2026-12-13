@@ -25,6 +25,24 @@ export interface WhiteboardPart {
   duration_seconds: number;
   audio_url: string | null;
   scenes: WhiteboardScene[];
+  audio_timing?: AudioTiming | null;
+  audio_sync_status?: "aligned" | "estimated" | "mismatch";
+  learning_goals?: string[];
+  summary?: string | null;
+}
+
+/** All timing is in seconds relative to the core audio track, before player speed changes. */
+export interface NarrationCue {
+  scene_id?: string;
+  text?: string;
+  start_seconds: number;
+  end_seconds: number;
+  words?: Array<{ text: string; start_seconds: number; end_seconds: number }>;
+}
+export interface AudioTiming {
+  version: 1;
+  duration_seconds: number;
+  cues: NarrationCue[];
 }
 
 /** Props every scene renderer receives. `p` is the scene payload. */

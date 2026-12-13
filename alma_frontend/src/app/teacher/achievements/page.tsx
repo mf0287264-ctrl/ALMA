@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Award, RefreshCw } from "lucide-react";
@@ -67,7 +68,7 @@ export default function TeacherAchievementsPage() {
   }, []);
 
   useEffect(() => {
-    void loadSummary();
+    return deferRequest(loadSummary);
   }, [loadSummary]);
 
   return (

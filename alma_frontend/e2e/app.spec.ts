@@ -1,15 +1,37 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Frame, type Page, type Request } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { decode, encode } from "next-auth/jwt";
+import { watchPageErrors } from "./browser-errors";
 
 type Role = "student" | "teacher" | "parent";
 const dashboards = { student: "/home", teacher: "/teacher/dashboard", parent: "/parent/dashboard" };
 
+// Live event streams intentionally remain open. Wait for ordinary requests and
+// hydration to settle without treating SSE as an unfinished page load.
+async function navigate(page: Page, path: string) {
+  const pending = new Set<Request>();
+  let lastActivity = Date.now();
+  const started = (request: Request) => {
+    if (request.resourceType() === "eventsource" || request.url().includes("/api/challenges/events") || request.url().includes("webpack-hmr")) return;
+    pending.add(request); lastActivity = Date.now();
+  };
+  const finished = (request: Request) => { if (pending.delete(request)) lastActivity = Date.now(); };
+  const committed = (frame: Frame) => {
+    if (frame === page.mainFrame()) { pending.clear(); lastActivity = Date.now(); }
+  };
+  page.on("request", started); page.on("requestfinished", finished); page.on("requestfailed", finished);
+  page.on("framenavigated", committed);
+  try {
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    await expect.poll(() => pending.size === 0 && Date.now() - lastActivity >= 350, { timeout: 20000, intervals: [50, 100, 200] }).toBe(true);
+  } finally { page.off("request", started); page.off("requestfinished", finished); page.off("requestfailed", finished); page.off("framenavigated", committed); }
+}
+
 async function register(page: Page, role: Role) {
   const email = `browser-${role}-${randomBytes(8).toString("hex")}@example.test`;
   const password = randomBytes(20).toString("hex");
-  await page.goto(role === "student" ? "/register" : `/register/${role}`, { waitUntil: "networkidle" });
+  await navigate(page,role === "student" ? "/register" : `/register/${role}`);
   if (role === "teacher") {
     await page.getByLabel("First name", { exact: true }).fill("Browser");
     await page.getByLabel("Last name", { exact: true }).fill("Teacher");
@@ -20,7 +42,7 @@ async function register(page: Page, role: Role) {
   await page.locator('input[type="checkbox"]').last().check();
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(`**${role === "student" ? "/register/step-2" : dashboards[role]}`);
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("domcontentloaded");
   return { email, password };
 }
 
@@ -39,14 +61,14 @@ async function assertLayout(page: Page) {
 async function logout(page: Page) {
   await page.getByRole("button", { name: "Log out", exact: true }).first().click();
   await page.waitForURL("**/welcome");
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("domcontentloaded");
 }
 
 for (const width of [1440, 768, 390, 320]) {
   test(`public pages retain their styling at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     for (const path of ["/", "/welcome", "/choose-role", "/login", "/forgot-password", "/register", "/register/teacher", "/register/parent", "/class-code"]) {
-      await page.goto(path, { waitUntil: "networkidle" });
+      await navigate(page,path);
       await expect(page.locator("h1:visible, h2:visible").first()).toBeVisible();
       await assertLayout(page);
     }
@@ -62,7 +84,7 @@ for (const role of ["student", "teacher", "parent"] as const) {
       ? ["dashboard", "children", "progress", "activity", "achievements", "reports", "contact", "feeds", "settings"].map(path => `/parent/${path}`)
       : ["/home"];
     for (const path of pages) {
-      await page.goto(path, { waitUntil: "networkidle" });
+      await navigate(page,path);
       expect(new URL(page.url()).pathname).toBe(path);
       await assertLayout(page);
     }
@@ -75,7 +97,7 @@ for (const role of ["student", "teacher", "parent"] as const) {
     const origin = new URL(page.url()).origin;
     await logout(page);
     expect(new URL(page.url()).origin).toBe(origin);
-    await page.goto(dashboards[role]);
+    await navigate(page,dashboards[role]);
     await page.waitForURL("**/login?**");
     await page.getByLabel(/Email/).fill(account.email);
     await page.getByLabel("Password", { exact: true }).fill("incorrect-password");
@@ -92,14 +114,14 @@ for (const role of ["student", "teacher", "parent"] as const) {
     await page.getByRole("button", { name: "Hide password", exact: true }).click();
     await page.locator('button[type="submit"]').click();
     await page.waitForURL(`**${dashboards[role]}`);
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("domcontentloaded");
     session = await (await page.request.get("/api/auth/session")).json();
     expect(session.role).toBe(role);
     expect(session.error).toBeUndefined();
     const remaining = new Date(session.expires).getTime() - Date.now();
     expect(remaining).toBeGreaterThan(23 * 3600_000);
     expect(remaining).toBeLessThan(25 * 3600_000);
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload({ waitUntil: "domcontentloaded" });
     expect(new URL(page.url()).pathname).toBe(dashboards[role]);
     await page.setViewportSize({ width: 390, height: 844 });
     await assertLayout(page);
@@ -115,19 +137,18 @@ for (const role of ["student", "teacher", "parent"] as const) {
 
 test("student navigation and app pages work without overflow", async ({ page }) => {
   await register(page, "student");
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = watchPageErrors(page);
   for (const path of ["/home", "/courses", "/my-lessons", "/assessments", "/quize", "/ai-lesson", "/compete", "/achievements", "/profile", "/teachers", "/friends", "/feeds", "/messages"]) {
-    await page.goto(path, { waitUntil: "networkidle" });
+    await navigate(page,path);
     expect(new URL(page.url()).pathname).toBe(path);
     await assertLayout(page);
   }
-  expect(errors).toEqual([]);
-  await page.goto("/home", { waitUntil: "networkidle" });
+  expect(errors()).toEqual([]);
+  await navigate(page,"/home");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
   await expect(page.locator("aside")).toHaveCSS("width", "80px");
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("aside")).toHaveCSS("width", "80px");
   await page.getByRole("button", { name: "Expand sidebar", exact: true }).click();
   await page.getByTitle("Friends & Requests").click();
@@ -154,7 +175,7 @@ test("full class codes join a real class and invalid codes show an error", async
   });
   expect(approval.ok()).toBeTruthy();
   await logout(page);
-  await page.goto("/login?role=teacher", { waitUntil: "networkidle" });
+  await navigate(page,"/login?role=teacher");
   await page.getByLabel(/Email/).fill(teacher.email);
   await page.getByLabel("Password", { exact: true }).fill(teacher.password);
   await page.locator('button[type="submit"]').click();
@@ -168,7 +189,7 @@ test("full class codes join a real class and invalid codes show an error", async
   expect(group.class_code.length).toBeGreaterThan(6);
   await logout(page);
   await register(page, "student");
-  await page.goto("/class-code", { waitUntil: "networkidle" });
+  await navigate(page,"/class-code");
   await page.getByLabel("Class code", { exact: true }).fill("ALMA-INVALID");
   await page.getByRole("button", { name: "Join class", exact: true }).click();
   await expect(page.locator("form").getByRole("alert")).toContainText("No class found");
@@ -189,7 +210,7 @@ test("expired access tokens refresh during parallel authenticated requests", asy
   await context.addCookies([{ ...cookie, value: await encode({ token, secret, maxAge: 86400 }) }]);
   const responses = await Promise.all(Array.from({ length: 3 }, () => page.request.get("/api/proxy/students/profile")));
   expect(responses.map(response => response.status())).toEqual([200, 200, 200]);
-  await page.goto("/home", { waitUntil: "networkidle" });
+  await navigate(page,"/home");
   expect(new URL(page.url()).pathname).toBe("/home");
   const session = await (await page.request.get("/api/auth/session")).json();
   expect(session.error).toBeUndefined();

@@ -300,7 +300,7 @@ export default function FriendsSearchPage() {
                       </Link>
 
                       <Link
-                        href="/compete"
+                        href={`/compete?friend=${encodeURIComponent(friend._id)}`}
                         className="py-2 px-3 bg-[#fafaf8] hover:bg-[#f0ede4] text-[#10292e] border border-[#e8eeea] rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors"
                       >
                         <Swords size={13} />

@@ -27,9 +27,10 @@ import jobsRoutes from "./Module/Jobs/Jobs.routes.js";
 import runtimeRoutes from "./Module/Runtime/Runtime.routes.js";
 import practiceRoutes from "./Module/Practice/Practice.routes.js";
 import audioRoutes from "./Module/Audio/Audio.routes.js";
+import { createChallengesRouter } from "./Module/Challenges/Challenges.routes.js";
 import { aiJsonRequest, isAiBackendConfigured } from "./Utils/aiClient.js";
 
-export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
+export function createApp({ storeFactory, accessGuard = apiAccessGuard, challengeService, registrationMax = 40 } = {}) {
   validateSecurityConfig();
   const app = express();
   app.disable("x-powered-by");
@@ -81,7 +82,7 @@ export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
   });
   const refreshLimit = makeLimiter("refresh:", 60000, 120, options);
   const classJoinLimit = makeLimiter("class-join:", 15 * 60000, 15, options);
-  const registrationLimit = makeLimiter("register:", 3600000, 40, options);
+  const registrationLimit = makeLimiter("register:", 3600000, registrationMax, options);
   const generationLimit = makeLimiter("generation:", 3600000, 5, options);
   const uploadLimit = makeLimiter("uploads:", 3600000, 5, options);
   app.use("/api/v1", globalLimit);
@@ -99,6 +100,11 @@ export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
       : next(),
   );
   app.use("/api/v1", accessGuard);
+  app.use("/api/v1/challenges", (req, res, next) =>
+    req.method === "POST" && req.path === "/" && req.body?.source === "ai"
+      ? generationLimit(req, res, next)
+      : next(),
+  );
   app.use("/api/v1/teacher-groups/join", classJoinLimit);
   app.use("/api/v1", (req, res, next) =>
     req.method === "POST" && /^\/lesson-generations\/?$/.test(req.path)
@@ -151,6 +157,7 @@ export function createApp({ storeFactory, accessGuard = apiAccessGuard } = {}) {
     posts: postsRoutes,
     messages: messagesRoutes,
     "teacher-groups": groupsRoutes,
+    challenges: createChallengesRouter(challengeService, { storeFactory }),
   };
   for (const [prefix, router] of Object.entries(routes))
     app.use(`/api/v1/${prefix}`, router);

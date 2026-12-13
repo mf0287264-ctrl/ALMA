@@ -12,17 +12,19 @@ interface ClockOptions {
   /** Unanswered exercises stop exactly at their timestamp, even at 2× speed. */
   stops?: number[];
   isHeld?: () => boolean;
+  /** Recorded narration is the master clock when available. */
+  externalTime?: () => number | null;
   onEnd?: () => void;
 }
 
-export function useLessonClock({ duration, autoplay = false, gates = [], stops = [], isHeld, onEnd }: ClockOptions) {
+export function useLessonClock({ duration, autoplay = false, gates = [], stops = [], isHeld, externalTime, onEnd }: ClockOptions) {
   const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState<ClockStatus>(autoplay ? "playing" : "idle");
   const [speed, updateSpeed] = useState(1);
   const [timeline, setTimeline] = useState({ revision: 0, animateAfter: -1 });
-  const live = useRef({ elapsed: 0, speed, gates, stops, isHeld, onEnd, running: autoplay });
+  const live = useRef({ elapsed: 0, speed, gates, stops, isHeld, externalTime, onEnd, running: autoplay });
   useEffect(() => {
-    Object.assign(live.current, { speed, gates, stops, isHeld, onEnd });
+    Object.assign(live.current, { speed, gates, stops, isHeld, externalTime, onEnd });
   });
 
   useEffect(() => {
@@ -34,7 +36,8 @@ export function useLessonClock({ duration, autoplay = false, gates = [], stops =
       last = now;
       if (!live.current.running || document.hidden) return;
       const current = live.current.elapsed;
-      let next = current + step;
+      const mediaTime = live.current.externalTime?.();
+      let next = typeof mediaTime === "number" && Number.isFinite(mediaTime) ? Math.max(current, mediaTime) : live.current.isHeld?.() ? current : current + step;
       const stop = live.current.stops.find((time) => time > current && time <= next);
       const gate = live.current.gates.find((time) => time > current && time <= next);
       if (gate !== undefined && live.current.isHeld?.()) next = Math.max(current, gate - 0.001);

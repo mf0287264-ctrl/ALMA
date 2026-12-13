@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { ArrowRight, Check, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowRight, BookOpen, Check, Pause, Play, RotateCcw, Volume2 } from "lucide-react";
 import type { Payload, WhiteboardPart } from "@/types/Whiteboard.type";
 import { toWhiteboardPart } from "@/utils/toWhiteboardPart";
+import { captionWordStarts } from "@/utils/narrationTiming";
 import CaptionBubble from "./CaptionBubble";
 import PlayerControls, { formatTime } from "./PlayerControls";
 import PredictPrompt from "./PredictPrompt";
@@ -107,6 +108,9 @@ function Player({
     voiceOnRef.current = voiceOn;
   }, [voiceOn]);
   const pendingEndRef = useRef(false);
+  const narrationClock = useRef<{ time: () => number | null; held: () => boolean }>({ time: () => null, held: () => false });
+  const externalTime = useCallback(() => narrationClock.current.time(), []);
+  const isHeld = useCallback(() => narrationClock.current.held(), []);
 
   const handleClockEnd = useCallback(() => {
     if (voiceOnRef.current && isSequenceActiveRef.current) {
@@ -121,6 +125,8 @@ function Player({
     autoplay,
     gates,
     stops,
+    externalTime,
+    isHeld,
     onEnd: handleClockEnd,
   });
 
@@ -130,14 +136,20 @@ function Player({
   const talking = playing && board.caption !== null;
 
   const audio = useAudioNarration({
-    url: part.audio_url,
-    tracks: audioTracks,
+    url: part.audio_sync_status === "mismatch" ? null : part.audio_url,
+    tracks: part.audio_sync_status === "mismatch" ? [] : audioTracks,
+    part,
     elapsed,
     playing,
     enabled: voiceOn,
     speed,
     revision: timeline.revision,
+    restartFromBeginning: timeline.revision > 0 && timeline.animateAfter < 0,
   });
+  const { clockTime: sampleAudioTime, isHeld: holdAudio } = audio;
+  useEffect(() => {
+    narrationClock.current = { time: sampleAudioTime, held: () => (audioLoading && voiceOn) || holdAudio() };
+  }, [sampleAudioTime, holdAudio, audioLoading, voiceOn]);
 
   useEffect(() => {
     isSequenceActiveRef.current = audio.isSequenceActive;
@@ -170,13 +182,16 @@ function Player({
     }
   }, [externalPauseSignal, pause]);
 
-  const hasAnyAudio = Boolean(part.audio_url) || Boolean(audioTracks && audioTracks.length > 0);
+  const hasAnyAudio = part.audio_sync_status !== "mismatch" && (Boolean(part.audio_url) || Boolean(audioTracks && audioTracks.length > 0));
   const effectiveAudioStatus: AudioNarrationStatus = audioLoading
     ? "loading"
-    : audioError && !hasAnyAudio
+    : (audioError || part.audio_sync_status === "mismatch") && !hasAnyAudio
       ? "error"
       : audio.status;
-  const effectiveAudioError = audioError || audio.error;
+  const effectiveAudioError = part.audio_sync_status === "mismatch" ? "The voice needs to be updated for this lesson’s written explanation. You can continue reading." : audioError || audio.error;
+  const activeChapter = chapters.filter((chapter) => chapter.time <= elapsed).at(-1);
+  const wordStarts = board.caption ? captionWordStarts(part, board.caption.id, audio.duration) : null;
+  const visuallyPlaying = playing && !audioLoading && audio.status !== "loading";
   const handleRetryAudio = () => {
     if (hasAnyAudio) audio.retry();
     onRetryAudio?.();
@@ -298,20 +313,27 @@ function Player({
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label="Lesson whiteboard player"
+      data-narration-stage={audio.activeStage || "silent"}
+      data-playback-status={status}
     >
       <div
         className="mx-auto w-full"
         style={fullscreen ? { maxWidth: "min(100%, calc((100vh - 300px) * 1.6))" } : undefined}
       >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#dce9df] bg-white px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5"><span className="rounded-xl bg-[#e6f5ed] p-2 text-[#118a80]"><BookOpen className="h-4 w-4" /></span><div className="min-w-0"><p className="truncate text-xs font-extrabold text-[#10292e]">{activeChapter?.title || part.title}</p><p className="mt-0.5 text-[10px] text-[#607274]">{board.caption ? `Step ${board.caption.index + 1} of ${board.caption.total}` : "Watch the idea take shape"}</p></div></div>
+          {hasAnyAudio && <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f2f8ed] px-2.5 py-1 text-[10px] font-bold text-[#0f776e]"><Volume2 className="h-3 w-3" />{audio.status === "loading" ? "Loading narration…" : "Following narration"}</span>}
+        </div>
+        {part.learning_goals && part.learning_goals.length > 0 && <details className="mb-3 rounded-xl border border-[#e5eadc] bg-[#fff9ec] px-4 py-2.5"><summary className="cursor-pointer text-xs font-extrabold text-[#516850]">What you will learn</summary><ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-relaxed text-[#607274]">{part.learning_goals.map((goal, index) => <li key={index}>{goal}</li>)}</ul></details>}
         <Whiteboard
           scenes={board.visible}
           elapsed={elapsed}
           zoom={board.zoom}
           currentSince={board.currentSince}
-          glow={playing}
-          pen={playing ? board.pen : null}
+          glow={visuallyPlaying}
+          pen={visuallyPlaying ? board.pen : null}
           onClick={clickBoard}
-          playing={playing}
+          playing={visuallyPlaying}
           motion={motion}
           grid={grid}
           speed={speed}
@@ -371,11 +393,14 @@ function Player({
         <CaptionBubble
           caption={board.caption}
           elapsed={elapsed}
-          talking={talking}
-          placeholder={isIdle ? "Press play and I will teach this step by step." : "\u00a0"}
+          talking={talking && visuallyPlaying}
+          placeholder={isIdle ? "Press play and I will teach this step by step." : audio.activeStage === "prefix" ? "ALMA is welcoming you. Your lesson starts next." : audio.activeStage === "suffix" ? "ALMA is wrapping up this explanation." : "\u00a0"}
+          wordStarts={wordStarts}
           onReplay={() => board.caption && jumpTo(board.caption.time + 0.01)}
           onAsk={onAsk}
         />
+
+        {chapters.length > 1 && <nav aria-label="Lesson chapters" className="mt-3 flex gap-2 overflow-x-auto pb-1">{chapters.map((chapter, index) => <button key={`${chapter.time}-${index}`} type="button" onClick={() => jumpToChapter(chapter)} aria-current={activeChapter?.time === chapter.time ? "step" : undefined} className={`shrink-0 cursor-pointer rounded-full border px-3 py-2 text-[11px] font-bold transition-colors ${activeChapter?.time === chapter.time ? "border-[#118a80] bg-[#e6f5ed] text-[#0f776e]" : "border-[#e0e8da] bg-white text-[#607274] hover:border-[#b9d4bf]"}`}><span className="mr-1.5 text-[10px] opacity-60">{index + 1}</span>{chapter.title || `Chapter ${index + 1}`}</button>)}</nav>}
 
         <PlayerControls
           playing={playing}

@@ -16,7 +16,7 @@ function LoginForm() {
   const role: "student" | "teacher" | "parent" =
     qRole === "teacher" ? "teacher" : qRole === "parent" ? "parent" : "student";
 
-  const { login } = useAuth();
+  const { login, loading: sessionLoading } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string[]; password?: string[] }>({});
@@ -32,7 +32,7 @@ function LoginForm() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || sessionLoading) return;
     setErrors({});
     setSubmitError("");
     // Read the form itself so Safari/Password AutoFill values are included even
@@ -181,7 +181,7 @@ function LoginForm() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading}>
+          <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate aria-busy={loading || sessionLoading}>
             {submitError && (
               <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {submitError}
@@ -289,7 +289,7 @@ function LoginForm() {
             <div className="space-y-3 pt-1">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || sessionLoading}
                 style={{ backgroundColor: accentColor }}
                 className="w-full hover:brightness-95 active:scale-[0.98] text-[#10292e] font-extrabold text-base py-3.5 rounded-full cursor-pointer transition-all shadow-sm flex items-center justify-center disabled:opacity-70 focus:outline-none"
               >

@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -103,7 +104,7 @@ export default function TeacherOverviewPage() {
   }, []);
 
   useEffect(() => {
-    void loadSummary();
+    return deferRequest(loadSummary);
   }, [loadSummary]);
 
   const teacherFirstName =

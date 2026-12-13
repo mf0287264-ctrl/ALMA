@@ -442,7 +442,7 @@ export default function FriendsPopover({
 
                     <div className="flex items-center gap-1">
                       <Link
-                        href="/compete"
+                        href={`/compete?friend=${encodeURIComponent(friend._id)}`}
                         onClick={onClose}
                         title="Challenge"
                         className="p-1.5 rounded-lg text-[#10292e] bg-[#fafaf8] hover:bg-[#ffa11f]/20 hover:text-[#ffa11f] border border-[#e8eeea] transition-all cursor-pointer"

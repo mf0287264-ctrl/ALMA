@@ -1,4 +1,5 @@
 "use client";
+import { deferRequest } from "@/lib/defer-request";
 
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import Link from "next/link";
@@ -156,9 +157,11 @@ function LessonsContent() {
   );
 
   useEffect(() => {
-    const saved = loadSavedAiSettings();
-    setLlmProvider(saved.provider);
-    setGeneratorModel(saved.model);
+    return deferRequest(() => {
+      const saved = loadSavedAiSettings();
+      setLlmProvider(saved.provider);
+      setGeneratorModel(saved.model);
+    });
   }, []);
 
   const loadWorkspace = useCallback(async () => {
@@ -219,7 +222,7 @@ function LessonsContent() {
   }, [initialLessonId, initialTopic]);
 
   useEffect(() => {
-    void loadWorkspace();
+    return deferRequest(loadWorkspace);
   }, [loadWorkspace]);
 
   const loadFullLesson = useCallback(async (id: string) => {
@@ -244,7 +247,7 @@ function LessonsContent() {
 
   useEffect(() => {
     if (selectedLessonId) {
-      void loadFullLesson(selectedLessonId);
+      return deferRequest(() => loadFullLesson(selectedLessonId));
     }
   }, [selectedLessonId, loadFullLesson]);
 
@@ -318,6 +321,7 @@ function LessonsContent() {
 
   useEffect(() => {
     if (!activeLesson) return;
+    return deferRequest(() => {
     setSettingCourseId(String(activeLesson.course_id || ""));
     setSettingModuleId(String(activeLesson.module_id || ""));
     setSettingStatus(activeLesson.status === "draft" ? "draft" : "published");
@@ -335,6 +339,7 @@ function LessonsContent() {
       (activeLesson.versions || []).at(-1);
     const secs = curVer?.sections || activeLesson.sections || activeLesson.content?.sections || [];
     setHiddenSectionOrders(secs.filter((s) => s.hidden).map((s, idx) => Number(s.order ?? idx + 1)));
+    });
   }, [activeLesson]);
 
   const handleSaveSettings = async () => {

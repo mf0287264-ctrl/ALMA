@@ -1,4 +1,5 @@
 import type { WhiteboardPart, WhiteboardScene } from "@/types/Whiteboard.type";
+import { normalizeAudioTiming } from "./narrationTiming.ts";
 
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
@@ -81,6 +82,7 @@ export function toWhiteboardPart(input: unknown): WhiteboardPart {
     .sort((a, b) => a.time_offset - b.time_offset);
 
   const lastScene = scenes.length ? scenes[scenes.length - 1].time_offset : 0;
+  const timing = normalizeAudioTiming(source.audio_timing);
 
   return {
     id: String(source.id ?? "part"),
@@ -89,5 +91,9 @@ export function toWhiteboardPart(input: unknown): WhiteboardPart {
     duration_seconds: Math.max(toNumber(source.duration_seconds), lastScene + 1.5),
     audio_url: typeof source.audio_url === "string" ? source.audio_url : null,
     scenes,
+    ...(timing ? { audio_timing: timing } : {}),
+    ...(source.audio_sync_status === "mismatch" ? { audio_sync_status: "mismatch" as const } : timing ? { audio_sync_status: "aligned" as const } : {}),
+    ...(Array.isArray(source.learning_goals) ? { learning_goals: source.learning_goals.filter((goal): goal is string => typeof goal === "string") } : {}),
+    ...(typeof source.summary === "string" ? { summary: stripWhiteboardMarkdown(source.summary) } : {}),
   };
 }
