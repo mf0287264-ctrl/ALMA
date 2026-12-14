@@ -451,7 +451,7 @@ export default function LandingPage() {
         </section>
 
         <footer className="py-6 pb-10 text-center text-xs sm:text-sm text-[#4d6468]">
-          © 2026 ALMA Academy — Learn, try, create.
+          © 2027 ALMA Academy — Learn, try, create.
         </footer>
       </div>
     </div>
