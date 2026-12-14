@@ -1,0 +1,92 @@
+{
+  "title": "Algorithm figures with a prediction before execution",
+  "beats": [
+    {
+      "layout": "statement",
+      "title": "Predict before the loop runs",
+      "sub": "Use the supplied Python program",
+      "steps": [
+        {
+          "say": "Predict the output before watching each iteration.",
+          "text": "Pause before the trace",
+          "ask": {
+            "title": "Predict the output",
+            "question": "What does this Python program print? Write one value on each line.",
+            "code": "for i in range(3):\n    print(i)",
+            "answer": ["0", "1", "2"],
+            "hint": "Range starts at zero and excludes the stop value."
+          }
+        }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "Loop through three values",
+      "algorithm": "loop",
+      "values": [0, 1, 2],
+      "variable": "i",
+      "output_mode": "value",
+      "code": "for i in range(3):\n    print(i)",
+      "step_seconds": 3,
+      "steps": [
+        { "say": "Review the final loop variable after the calculated trace.", "ask": { "title": "Review", "question": "Which value was assigned to i in the final iteration?", "answer": "2" } }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "Linear search checks in order",
+      "algorithm": "search",
+      "values": [9, 2, 7, 4],
+      "target": 7,
+      "strategy": "linear",
+      "step_seconds": 3,
+      "steps": [
+        { "say": "Review the index where the target was found.", "ask": { "title": "Review", "question": "At which zero-based index did linear search find seven?", "answer": "2" } }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "Binary search narrows a sorted array",
+      "algorithm": "search",
+      "values": [2, 4, 6, 8, 10, 12, 14],
+      "target": 12,
+      "strategy": "binary",
+      "step_seconds": 4,
+      "steps": [
+        { "say": "Review the ordering needed to discard half of the candidates.", "ask": { "title": "Review", "question": "What ordering does this binary search require: ascending or descending?", "answer": "ascending", "explanation": "The comparison rule assumes values are in ascending order." } }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "Bubble sort compares neighbors",
+      "algorithm": "sort",
+      "values": [4, 2, 3],
+      "step_seconds": 3,
+      "steps": [
+        { "say": "Review the array after all adjacent comparisons and swaps.", "ask": { "title": "Review", "question": "Write the sorted values separated by a comma and a space.", "answer": "2, 3, 4" } }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "A stack removes the newest value",
+      "algorithm": "stack",
+      "values": [2],
+      "operations": [{ "type": "push", "value": 7 }, { "type": "push", "value": 9 }, { "type": "pop" }],
+      "step_seconds": 3,
+      "steps": [
+        { "say": "Review the top after adding seven, adding nine and removing the newest value.", "ask": { "title": "Review", "question": "What value remains at the top of the stack?", "answer": "7" } }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "A queue removes the earliest value",
+      "algorithm": "queue",
+      "values": ["A", "B"],
+      "operations": [{ "type": "enqueue", "value": "C" }, { "type": "dequeue" }, { "type": "dequeue" }],
+      "step_seconds": 3,
+      "steps": [
+        { "say": "Review which value remains after the two removals.", "ask": { "title": "Review", "question": "Which value remains in the queue?", "answer": "C" } }
+      ]
+    }
+  ]
+}

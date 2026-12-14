@@ -1,6 +1,8 @@
 # ALMA AI engineer handoff
 
-This document describes the implemented contracts for lesson generation, whiteboards, narration, and AI challenge questions. The runnable section example is [examples/lesson-section.json](examples/lesson-section.json). It is checked by the project's section validator and whiteboard compiler.
+This document describes the implemented contracts for lesson generation, whiteboards, narration, and AI challenge questions. Start with [the simple team workflow](TEAM_WORKFLOW.md) for the full process and team responsibilities. Use [the whiteboard figure guide](WHITEBOARD_FIGURES_ENGINEER_GUIDE.md) for exact drawing inputs, all layout fields, algorithms and voice synchronization.
+
+The runnable section example is [examples/lesson-section.json](examples/lesson-section.json). [The example collection](examples/README.md) also includes all 14 layouts, every algorithm type and advanced raw scenes, checked against the real compiler and playback engine.
 
 ## 1. System boundaries
 
@@ -62,6 +64,7 @@ The AI engineer should maintain these implementation documents alongside the ser
 | --- | --- |
 | API contract / OpenAPI | The endpoints in section 8, authentication, request/response schemas, job states, timeouts and useful failure responses |
 | Content schemas and examples | Complete lesson sections, whiteboard plans, checkpoints, remediation, MCQs and coding tests; start with the validated example linked above |
+| Figure generation contract | [Layout/scene fields](WHITEBOARD_FIGURES_ENGINEER_GUIDE.md), actual values and relationships, indices, state snapshots, algorithm preconditions, supported SVG/icon types and visual review criteria |
 | Curriculum specification | Teacher references, grade, objectives, prerequisites, scope, exclusions and verified worked examples |
 | Model and prompt configuration | Provider/model IDs, author/repair/review prompts, sampling settings, token limits and prompt/schema versions |
 | Voice and alignment contract | Exact compiled script, script hash, voice/rate settings, scene IDs, measured caption/word times and audio byte-range support |
@@ -233,30 +236,34 @@ This abbreviated plan demonstrates fields; a complete generated teaching section
 {"id":"s12","time_offset":4.5,"action_type":"draw_caption","payload":{"content":"The spoken explanation.","index":1,"total":4,"estimatedDurationSeconds":3.8}}
 ```
 
-Scenes use seconds and an **800 × 500** board. Supported layouts own geometry; do not ask the model to invent coordinates. Each spoken step should explain one observable change and why it follows. Reserve a prediction before showing its answer, then end with a concise recap.
+Scenes use seconds and an **800 × 500** board. The AI supplies semantic content: values, code, labels, relationships and spoken explanations. The backend supplies drawing instructions and timing; the browser selects React/SVG renderers and the application's theme. The current figures do not require image generation or generated image files.
+
+Supported layouts own geometry; use explicit diagram node positions only when a deliberate graph arrangement is needed. Each spoken step should explain one observable change and why it follows. Reserve a prediction before showing its answer, then end with a concise recap.
 
 | Layout | Main fields |
 | --- | --- |
 | `statement` | `title`, optional `sub`, `icon`; steps `say`, `text` |
 | `flow` | Steps `title`, `detail`, optional `icon`, `note`; optional `loop` label |
 | `code` | `code` array of lines; steps `lines` with 1-based indices, `note`, complete `output` so far |
-| `trace` | `columns`, `rows`; steps reveal rows and explain state |
+| `trace` | `columns`, `rows` as arrays of cells, optional code lines; step `rows` is a new-row count (default 1; use 0 before a prediction) |
 | `boxes` | Steps `line`, `set: [name, value]`, `note`, `output` |
 | `compare` | `left`/`right` titles; steps `side`, `text` or code lines |
-| `numberline` | `ticks`; steps `mark`, `hollow`, `label`, `labelAt` |
-| `cards` | Sequential illustrated cards; see `src/Whiteboard/layouts.js` |
-| `recap` | Short steps `say`, `text` |
-| `array` | Collection values and structure fields |
-| `diagram` | Nodes, edges and diagram type |
-| `chart` | Chart data and labels |
-| `physics` | Supported conceptual physics figure fields |
+| `numberline` | `ticks`; steps `mark`/`hollow` are zero-based tick indices, `label`, `labelAt` |
+| `cards` | Steps `say`, `title`, `example`, optional `detail`, `color`; use 2–4 short cards |
+| `recap` | Short steps `say`, `text`, optional `mono`; use at most five rows |
+| `array` | `values`, optional `structure` (`array`, `stack`, `queue`), `label`; steps full `values`, zero-based `active_index`, `note` |
+| `diagram` | `nodes: [{id, label, position?, kind?}]`, `edges: [{from, to, label?}]`; steps full nodes/edges and optional note; emits `draw_flowchart` |
+| `chart` | Numeric `values`, optional `labels`, `graph_type` (`bar`, `line`); steps full values/labels and optional note |
+| `physics` | `shape_type` (`wave`, `pendulum`, `spring`, `triangle`); steps `shape_type`, `label`, `note`; conceptual motion |
 | `algorithm` | `algorithm`, actual `values`, plus search/collection/loop fields below |
 
-The exact less-common layout payloads live in `src/Whiteboard/layouts.js`; raw scene payloads and renderers live in `alma_frontend/src/types/Whiteboard.type.ts` and `src/components/whiteboard/scenes/`.
+For every required/optional field, raw primitive/data/code/science payload, icon key and current limitation, see [the complete figure contract](WHITEBOARD_FIGURES_ENGINEER_GUIDE.md). [The examples](examples/README.md) can be compiled without a model connection.
+
+For `array`, `diagram` and `chart`, omitted step data falls back to the initial beat data, not the preceding snapshot. Repeat the full updated data when that state should persist. Code/output panels similarly need the complete output so far. Require valid indices, unique diagram IDs, valid edge endpoints and finite chart values in the AI service's schema; compilation is not comprehensive validation of these fields.
 
 Algorithm limits are enforced: loops ≤8 values, search ≤10, sort ≤7, stack/queue ≤6 visible values and ≤12 operations. Search/sort values must be finite numbers. Binary search requires ascending sorted values. Search requires a numeric `target`. Stack operations are `push`/`pop`; queue operations are `enqueue`/`dequeue`.
 
-The compiler derives algorithm narration from the actual operations, adds `step_times` and `end_time`, and reserves time for movements before clearing the page. It describes arbitrary supplied code without executing it. Only the documented simple Python range/print loop is recognized for an automatically verified trace.
+The compiler replaces algorithm operational narration with calculated stages, then appends authored steps containing `ask`, `text` or `note`; plain custom `say` steps are discarded. Put a prediction in a preceding non-algorithm beat when it must happen before the result. Algorithm captions are currently generated in English. The compiler adds `step_times` and `end_time`, and reserves time for movements before clearing the page. It describes arbitrary supplied code without executing it. Only the documented simple Python range/print loop is recognized for an automatically verified trace.
 
 Raw scene semantics matter: `clear` resets the current page; `draw_caption` controls narration text; `sandbox_question` pauses playback; camera scenes control view. Scene order at equal timestamps is meaningful. Code snapshots replace the earlier panel at the same position. Never discard these controls while attaching voice.
 
@@ -396,6 +403,8 @@ Live snapshots use authenticated SSE; local changes push immediately and MongoDB
 For the repository's serverless API deployment, set `CHALLENGE_GENERATION_EXTERNAL_WORKER=1` on the API and run **`npm run worker:challenges`** from the repository root on a persistent worker with the same MongoDB and provider configuration. The worker atomically claims queued rooms, renews a 90-second lease, validates up to two preparations concurrently, and recovers expired leases after a crash. Local Express uses the same claim mechanism with its in-process queue by default. API functions have a 60-second duration configured for bounded SSE; model preparation belongs on the persistent worker in this deployment.
 
 ## 10. Verification and implementation references
+
+For the figure and workflow documentation, run `node alma_frontend/docs/examples/validate-whiteboards.mjs` from the repository root. This validates the complete teaching section, compiles both galleries and checks raw scenes against the current renderer registry and playback state. It performs no model request or database write. See [examples/README.md](examples/README.md) for how to use each input type.
 
 Private weekly leagues and best-of-three rivalries use optional `league_id` and `format: "best_of_three"` on challenge creation. A finished series counts once in the weekly league while its individual rounds retain ordinary XP. These features need no new model parameters. See [the complete Bug Hunt and Weekly Rivalry contracts](CHALLENGE_RIVALRIES.md) for endpoints, weekly rules, recovery, deployment and backwards compatibility.
 

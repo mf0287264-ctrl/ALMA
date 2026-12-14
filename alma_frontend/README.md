@@ -2,6 +2,8 @@
 
 For the AI generation, whiteboard, narration and live challenge contracts, see [the AI engineer handoff](docs/AI_ENGINEER_HANDOFF.md) and its validated section example.
 
+For a simple explanation of the lesson and live competition workflows, see [the team workflow](docs/TEAM_WORKFLOW.md). For exact figure data, all layouts, rendering and voice synchronization, see [the whiteboard figure guide](docs/WHITEBOARD_FIGURES_ENGINEER_GUIDE.md) and [runnable examples](docs/examples/README.md).
+
 For the actual Chromium/Firefox friend matches, screenshots and creative follow-up ideas, see [live challenge verification](docs/LIVE_CHALLENGE_VERIFICATION.md).
 
 For Bug Hunt, private weekly leagues, best-of-three rematches and deployment compatibility, see [challenge rivalries](docs/CHALLENGE_RIVALRIES.md).

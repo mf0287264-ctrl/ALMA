@@ -1,0 +1,172 @@
+{
+  "title": "Gallery of all fourteen whiteboard layouts",
+  "beats": [
+    {
+      "layout": "statement",
+      "title": "A variable stores a value",
+      "sub": "Read the current value before replacing it",
+      "icon": "lightbulb",
+      "say": "A variable gives a stored value a name that the program can use.",
+      "steps": [
+        { "say": "Read the right-hand expression using the current values.", "text": "Read the right side", "color": "teal" },
+        { "say": "Store the calculated result under the name on the left.", "text": "Store the result", "color": "mango" }
+      ]
+    },
+    {
+      "layout": "flow",
+      "title": "How assignment works",
+      "say": "Follow the three parts of an assignment in their execution order.",
+      "steps": [
+        { "say": "Read the values needed by the expression.", "title": "Read", "detail": "Current values", "icon": "search" },
+        { "say": "Evaluate the expression to calculate a result.", "title": "Evaluate", "detail": "Calculate a result", "icon": "chip" },
+        { "say": "Store that result under the variable name.", "title": "Store", "detail": "Replace the value", "icon": "database", "note": "Execution follows read, evaluate, then store." }
+      ]
+    },
+    {
+      "layout": "code",
+      "title": "Trace three instructions",
+      "language": "python",
+      "code": ["x = 4", "x = x + 2", "print(x)"],
+      "steps": [
+        { "say": "The first instruction stores four in x.", "lines": [1], "note": "The current value is four." },
+        { "say": "Predict the printed number before we execute the update and print.", "ask": { "question": "What number does this program print?", "code": "x = 4\nx = x + 2\nprint(x)", "answer": "6", "hint": "The second assignment uses the current value on its right." } },
+        { "say": "Adding two to four stores six in x.", "lines": [2], "note": "Read four, then store six." },
+        { "say": "Printing reads the updated value, so the output is six.", "lines": [3], "output": ["6"] }
+      ]
+    },
+    {
+      "layout": "trace",
+      "title": "Reveal a verified trace",
+      "columns": ["Instruction", "x"],
+      "rows": [["x = 4", "4"], ["x = x + 2", "6"]],
+      "code": ["x = 4", "x = x + 2"],
+      "steps": [
+        { "say": "After the first assignment, x contains four.", "rows": 1 },
+        { "say": "Predict the second row before revealing it.", "rows": 0, "ask": { "question": "The next instruction is x = x + 2. With x currently equal to four, what number belongs in the next row?", "answer": "6" } },
+        { "say": "The expression calculates six, so the next row records six.", "rows": 1, "note": "Rows show verified state after each instruction." }
+      ]
+    },
+    {
+      "layout": "boxes",
+      "title": "Replace a stored value",
+      "steps": [
+        { "say": "Store four under the name x.", "line": "x = 4", "set": ["x", "4"] },
+        { "say": "The next instruction reads four and adds two before replacing x.", "line": "x = x + 2", "set": ["x", "6"] },
+        { "say": "Printing displays six while leaving the stored value unchanged.", "line": "print(x)", "output": ["6"], "note": "Assignment changes the value; printing displays it." }
+      ]
+    },
+    {
+      "layout": "compare",
+      "title": "Assignment and printing",
+      "left": { "title": "Assignment", "color": "pink" },
+      "right": { "title": "Printing", "color": "teal" },
+      "steps": [
+        { "say": "Assignment stores a value and can replace an earlier value.", "side": "left", "text": "Changes stored state" },
+        { "say": "Printing displays a value without replacing it.", "side": "right", "text": "Displays current state" },
+        { "say": "This assignment stores six in x.", "side": "left", "code": ["x = 6"] },
+        { "say": "This print instruction displays the current x.", "side": "right", "code": ["print(x)"] }
+      ]
+    },
+    {
+      "layout": "numberline",
+      "title": "The stop value is excluded",
+      "ticks": [0, 1, 2, 3, 4],
+      "steps": [
+        { "say": "Python range with stop four includes zero, one, two and three.", "mark": [0, 1, 2, 3], "color": "teal" },
+        { "say": "Four is the stop value, so it is not included.", "hollow": [4], "label": "Stop: excluded", "labelAt": 4 }
+      ]
+    },
+    {
+      "layout": "cards",
+      "title": "Three simple value types",
+      "steps": [
+        { "say": "An integer represents a whole number.", "title": "Integer", "example": "4", "detail": "A whole number", "color": "blue" },
+        { "say": "A string represents text and uses quotes in source code.", "title": "String", "example": "\"Hello\"", "detail": "Text inside quotes", "color": "pink" },
+        { "say": "A Boolean represents a true or false value.", "title": "Boolean", "example": "True", "detail": "True or false", "color": "teal" }
+      ]
+    },
+    {
+      "layout": "recap",
+      "title": "Remember assignment",
+      "steps": [
+        { "say": "Read the current values before evaluating an expression.", "text": "Read → evaluate → store" },
+        { "say": "Assignment replaces the stored value.", "text": "x = x + 2", "mono": true },
+        { "say": "Printing uses the current stored value without changing it.", "text": "Print displays the current value" }
+      ]
+    },
+    {
+      "layout": "array",
+      "title": "Use full array snapshots",
+      "structure": "array",
+      "values": [2, 4, 6],
+      "label": "Values",
+      "steps": [
+        { "say": "Replace the item at index one with five.", "values": [2, 5, 6], "active_index": 1, "note": "Indices begin at zero." },
+        { "say": "Keep the updated snapshot while explaining the last item.", "values": [2, 5, 6], "active_index": 2 }
+      ]
+    },
+    {
+      "layout": "diagram",
+      "title": "Describe nodes and relationships",
+      "nodes": [
+        { "id": "read", "label": "Read", "position": [110, 145] },
+        { "id": "evaluate", "label": "Evaluate", "position": [330, 145] }
+      ],
+      "edges": [{ "from": "read", "to": "evaluate" }],
+      "steps": [
+        {
+          "say": "Add the store node and supply the complete set of relationships.",
+          "nodes": [
+            { "id": "read", "label": "Read", "position": [110, 145] },
+            { "id": "evaluate", "label": "Evaluate", "position": [330, 145] },
+            { "id": "store", "label": "Store", "position": [550, 145], "kind": "terminal" }
+          ],
+          "edges": [{ "from": "read", "to": "evaluate" }, { "from": "evaluate", "to": "store" }],
+          "note": "Each edge references existing node IDs."
+        },
+        {
+          "say": "Keep all three nodes while revisiting the execution order.",
+          "nodes": [
+            { "id": "read", "label": "Read", "position": [110, 145] },
+            { "id": "evaluate", "label": "Evaluate", "position": [330, 145] },
+            { "id": "store", "label": "Store", "position": [550, 145], "kind": "terminal" }
+          ],
+          "edges": [{ "from": "read", "to": "evaluate" }, { "from": "evaluate", "to": "store" }]
+        }
+      ]
+    },
+    {
+      "layout": "chart",
+      "title": "Graph supplied numeric values",
+      "graph_type": "bar",
+      "values": [-2, 0, 4],
+      "labels": ["A", "B", "C"],
+      "steps": [
+        { "say": "Update the first two values while keeping the third value at four.", "values": [-1, 2, 4], "labels": ["A", "B", "C"], "note": "Values can be positive, negative or zero." },
+        { "say": "Repeat the complete snapshot so the updated graph remains visible.", "values": [-1, 2, 4], "labels": ["A", "B", "C"] }
+      ]
+    },
+    {
+      "layout": "physics",
+      "title": "A conceptual traveling wave",
+      "shape_type": "wave",
+      "steps": [
+        { "say": "The wave travels while a marked point moves up and down.", "label": "Wave motion", "note": "This figure explains motion rather than simulating measured physics." }
+      ]
+    },
+    {
+      "layout": "algorithm",
+      "title": "Derive loop operations",
+      "algorithm": "loop",
+      "values": [0, 1, 2],
+      "variable": "i",
+      "output_mode": "value",
+      "code": "for i in range(3):\n    print(i)",
+      "step_seconds": 3,
+      "say": "The compiler derives one assignment and print operation for each supplied value.",
+      "steps": [
+        { "say": "Now check how many output lines the loop produced.", "ask": { "title": "Review the trace", "question": "How many lines did this loop print?", "answer": "3", "explanation": "There are three supplied sequence values and one print operation per value." } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "id": "docs-raw-figure-gallery",
+  "title": "Raw figure gallery",
+  "narration": "Icons are selected from the application's icon library. Shapes use board coordinates and equations are displayed as plain text. Coordinate plots use supplied points on axes from minus five to five. Trees and networks use explicit node positions and named relationships. Before and after panels display the supplied source code. Language panels can show the same operation in different source languages. Science figures demonstrate conceptual motion using the lesson clock. Tables, graphs and arrays draw the supplied values.",
+  "duration_seconds": 64,
+  "audio_url": null,
+  "learning_goals": ["Identify the data required by a figure", "Distinguish drawing from code execution and physical simulation"],
+  "scenes": [
+    { "id": "icons-page", "time_offset": 0.2, "action_type": "clear", "payload": { "title": "Icons and notes" } },
+    { "id": "icons-caption", "time_offset": 0.4, "action_type": "draw_caption", "payload": { "content": "Icons are selected from the application's icon library.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.4 } },
+    { "id": "icons-heading", "time_offset": 0.5, "action_type": "draw_text", "payload": { "content": "Icons and notes", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle", "maxWidth": 700, "maxLines": 1 } } },
+    { "id": "concept-icon", "time_offset": 1, "action_type": "draw_object", "payload": { "object_type": "lightbulb", "position": [140, 125], "size": [200, 170], "label": "A concrete idea", "annotations": ["Use concrete values", "Explain each change"], "accent": "#118a80" } },
+    { "id": "icon-badge", "time_offset": 1.5, "action_type": "draw_badge", "payload": { "content": "Concept icon", "position": [140, 355], "style": { "bg": "#118a80" } } },
+    { "id": "icon-note", "time_offset": 2, "action_type": "draw_callout", "payload": { "content": "Icons come from Lucide.", "position": [390, 340], "width": 280 } },
+
+    { "id": "geometry-page", "time_offset": 8, "action_type": "clear", "payload": { "title": "Shapes and equations" } },
+    { "id": "geometry-caption", "time_offset": 8.2, "action_type": "draw_caption", "payload": { "content": "Shapes use board coordinates and equations are displayed as plain text.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "geometry-heading", "time_offset": 8.3, "action_type": "draw_text", "payload": { "content": "Shapes and equations", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "input-box", "time_offset": 8.7, "action_type": "draw_rect", "payload": { "x": 120, "y": 150, "width": 200, "height": 90, "label": "Input", "style": { "fill": "#e6f5f2", "stroke": "#118a80", "rx": 16 } } },
+    { "id": "output-circle", "time_offset": 8.8, "action_type": "draw_circle", "payload": { "center": [590, 195], "radius": 45, "label": "Output", "style": { "fill": "#fff3db", "stroke": "#ffa11f" } } },
+    { "id": "value-arrow", "time_offset": 8.9, "action_type": "draw_arrow", "payload": { "from": [330, 195], "to": [535, 195], "label": "Transfer", "style": { "color": "#118a80", "strokeWidth": 3 } } },
+    { "id": "triangle-path", "time_offset": 9, "action_type": "draw_path", "payload": { "d": "M 120 320 L 180 275 L 240 320 Z", "style": { "fill": "#e6f5f2", "stroke": "#118a80", "strokeWidth": 3 } } },
+    { "id": "input-highlight", "time_offset": 9.2, "action_type": "draw_highlight", "payload": { "position": [110, 140], "width": 220, "height": 110, "color": "#ffa11f", "opacity": 0.18, "label": "State" } },
+    { "id": "equation-text", "time_offset": 9.4, "action_type": "show_equation", "payload": { "latex": "y = 2x + 1", "position": [490, 350], "style": { "fontSize": 24, "color": "#118a80" } } },
+    { "id": "equation-underline", "time_offset": 9.6, "action_type": "underline", "payload": { "from": [410, 380], "to": [570, 380], "style": { "color": "#ffa11f", "strokeWidth": 4 } } },
+
+    { "id": "coordinates-page", "time_offset": 16, "action_type": "clear", "payload": { "title": "Supplied plot points" } },
+    { "id": "coordinates-caption", "time_offset": 16.2, "action_type": "draw_caption", "payload": { "content": "Coordinate plots use supplied points on axes from minus five to five.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "coordinates-heading", "time_offset": 16.3, "action_type": "draw_text", "payload": { "content": "Supplied plot points", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "coordinate-plot", "time_offset": 16.7, "action_type": "draw_coordinate_system", "payload": { "origin": [400, 275], "size": [460, 260], "x_label": "x", "y_label": "y", "plot_points": [[-2, -3], [-1, -1], [0, 1], [1, 3], [2, 5]] } },
+
+    { "id": "graphs-page", "time_offset": 24, "action_type": "clear", "payload": { "title": "Trees and networks" } },
+    { "id": "graphs-caption", "time_offset": 24.2, "action_type": "draw_caption", "payload": { "content": "Trees and networks use explicit node positions and named relationships.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "graphs-heading", "time_offset": 24.3, "action_type": "draw_text", "payload": { "content": "Trees and networks", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "explicit-tree", "time_offset": 24.7, "action_type": "draw_tree", "payload": { "position": [50, 120], "nodes": [{ "id": "root", "label": "Root", "kind": "terminal", "position": [145, 120] }, { "id": "left", "label": "Left", "position": [50, 255] }, { "id": "right", "label": "Right", "position": [240, 255] }], "edges": [{ "from": "root", "to": "left" }, { "from": "root", "to": "right" }] } },
+    { "id": "explicit-network", "time_offset": 25, "action_type": "draw_network", "payload": { "position": [475, 120], "nodes": [{ "id": "a", "label": "A", "position": [475, 120] }, { "id": "b", "label": "B", "position": [630, 220] }, { "id": "c", "label": "C", "position": [475, 315] }], "edges": [{ "from": "a", "to": "b", "label": "link" }, { "from": "b", "to": "c" }, { "from": "c", "to": "a" }] } },
+
+    { "id": "diff-page", "time_offset": 32, "action_type": "clear", "payload": { "title": "Before and after code" } },
+    { "id": "diff-caption", "time_offset": 32.2, "action_type": "draw_caption", "payload": { "content": "Before and after panels display the supplied source code.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "diff-heading", "time_offset": 32.3, "action_type": "draw_text", "payload": { "content": "Before and after code", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "code-comparison", "time_offset": 32.6, "action_type": "draw_code_diff", "payload": { "old_code": "def solve(x):\n    return x + 2", "new_code": "def solve(x):\n    return x * 2", "position": [40, 105] } },
+    { "id": "diff-note", "time_offset": 33, "action_type": "draw_callout", "payload": { "content": "Panels compare text. Sandbox grading happens in challenges.", "position": [120, 320], "width": 560 } },
+
+    { "id": "languages-page", "time_offset": 40, "action_type": "clear", "payload": { "title": "Language panels" } },
+    { "id": "languages-caption", "time_offset": 40.2, "action_type": "draw_caption", "payload": { "content": "Language panels can show the same operation in different source languages.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "languages-heading", "time_offset": 40.3, "action_type": "draw_text", "payload": { "content": "Language panels", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "language-examples", "time_offset": 40.6, "action_type": "draw_language_showcase", "payload": { "position": [30, 105], "snippets": [{ "name": "Python", "code": "print(6)" }, { "name": "JavaScript", "code": "console.log(6);" }, { "name": "Output", "code": "6" }] } },
+    { "id": "languages-note", "time_offset": 41, "action_type": "draw_callout", "payload": { "content": "Source panels display code without executing it.", "position": [120, 310], "width": 560 } },
+
+    { "id": "science-page", "time_offset": 48, "action_type": "clear", "payload": { "title": "Conceptual science figures" } },
+    { "id": "science-caption", "time_offset": 48.2, "action_type": "draw_caption", "payload": { "content": "Science figures demonstrate conceptual motion using the lesson clock.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "science-heading", "time_offset": 48.3, "action_type": "draw_text", "payload": { "content": "Conceptual science figures", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "pendulum", "time_offset": 48.7, "action_type": "draw_physics_shape", "payload": { "shape_type": "pendulum", "position": [175, 135], "size": [200, 200], "period_seconds": 2.5, "label": "Pendulum" } },
+    { "id": "science-triangle", "time_offset": 49, "action_type": "draw_physics_shape", "payload": { "shape_type": "triangle", "position": [500, 170], "size": [180, 150], "label": "Triangle" } },
+    { "id": "science-note", "time_offset": 49.2, "action_type": "draw_callout", "payload": { "content": "Conceptual motion; no mass or gravity input.", "position": [120, 400], "width": 560 } },
+    { "id": "science-focus", "time_offset": 50, "action_type": "camera", "payload": { "mode": "focus", "zoom": 1, "position": [400, 250] } },
+    { "id": "science-reset", "time_offset": 54, "action_type": "camera", "payload": { "mode": "reset" } },
+
+    { "id": "data-page", "time_offset": 56, "action_type": "clear", "payload": { "title": "Data figures" } },
+    { "id": "data-caption", "time_offset": 56.2, "action_type": "draw_caption", "payload": { "content": "Tables, graphs and arrays draw the supplied values.", "index": 0, "total": 1, "estimatedDurationSeconds": 7.6 } },
+    { "id": "data-heading", "time_offset": 56.3, "action_type": "draw_text", "payload": { "content": "Data figures", "position": [400, 55], "style": { "fontSize": 26, "fontWeight": 800, "textAnchor": "middle" } } },
+    { "id": "data-table", "time_offset": 56.7, "action_type": "draw_table", "payload": { "headers": ["Label", "Value"], "rows": [["A", "-2"], ["B", "0"], ["C", "4"]], "position": [70, 130], "cell_width": 100, "cell_height": 36 } },
+    { "id": "data-graph", "time_offset": 56.8, "action_type": "draw_graph", "payload": { "graph_type": "bar", "title": "Changes", "position": [420, 125], "size": [260, 190], "data": { "values": [-2, 0, 4], "labels": ["A", "B", "C"] } } },
+    { "id": "data-array", "time_offset": 57, "action_type": "draw_array", "payload": { "values": [-2, 0, 4], "position": [80, 360], "width": 640, "label": "Values match the graph", "active_index": 2 } }
+  ]
+}
