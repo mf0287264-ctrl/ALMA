@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "buildCommand": "node --check api/index.js && mkdir -p public",
+  "buildCommand": "node --check api/index.js && mkdir -p public && echo 'User-agent: *' > public/robots.txt",
   "outputDirectory": "public",
   "functions": {
     "api/index.js": {
